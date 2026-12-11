@@ -1,14 +1,14 @@
-// Mock data for the New App UI.
+// Mock data for the Investor Buddy UI.
 // Each top-level key is shaped like a response the backend would return, so the
 // shapes here double as a first draft of the API contract. Field names follow
 // snake_case to match Kite Connect conventions.
 //
 // Ownership:
-//   Brokers own holdings and every trade. New App never places orders.
+//   Brokers own holdings and every trade. Investor Buddy never places orders.
 //     Zerodha  — Kite Connect API (OAuth, session ends 6 AM). Also owns price alerts for NSE/BSE stocks.
 //     INDmoney — API connection, synced on open / on demand.
-//     Vested   — no API: the user uploads a holdings CSV; New App diffs it against the last upload.
-//   New App owns: theses, notes, triggers that aren't Kite alerts (time, event, and US price watch), briefs, decisions.
+//     Vested   — no API: the user uploads a holdings CSV; Investor Buddy diffs it against the last upload.
+//   Investor Buddy owns: theses, notes, triggers that aren't Kite alerts (time, event, and US price watch), briefs, decisions.
 //   Licensed feeds: prices/charts and FX (see prices.js), events, news — India and US.
 //
 // One thesis per stock (symbol + exchange), even when it is held at more than one broker.
@@ -201,7 +201,7 @@ window.MOCK = {
   triggers: [
     { id: 't_01', thesis_id: 'th_hdfc', symbol: 'HDFCBANK', type: 'pct_move', runs_on: 'kite_alert', status: 'active',
       label: 'Falls 15% below my average', params: { direction: 'down', percent: 15, reference: 'average_price', level: 1370.5 },
-      origin_note_id: 'n_03', kite_alert_name: 'NA·th_hdfc·t_01', created_at: daysAgo(20) },
+      origin_note_id: 'n_03', kite_alert_name: 'IB·th_hdfc·t_01', created_at: daysAgo(20) },
     { id: 't_02', thesis_id: 'th_hdfc', symbol: 'HDFCBANK', type: 'event', runs_on: 'event_feed', status: 'active',
       label: 'Q3 results announced', params: { event: 'results', expected_on: daysAhead(36) },
       origin_note_id: null, created_at: daysAgo(380) },
@@ -211,7 +211,7 @@ window.MOCK = {
       origin_note_id: 'n_06', created_at: daysAgo(12), fired_at: daysAgo(1) },
     { id: 't_04', thesis_id: 'th_titan', symbol: 'TITAN', type: 'target', runs_on: 'kite_alert', status: 'active',
       label: 'Reaches my target of ₹4,500', params: { direction: 'up', level: 4500 },
-      origin_note_id: null, kite_alert_name: 'NA·th_titan·t_04', created_at: daysAgo(220) },
+      origin_note_id: null, kite_alert_name: 'IB·th_titan·t_04', created_at: daysAgo(220) },
 
     { id: 't_05', thesis_id: 'th_polycab', symbol: 'POLYCAB', type: 'time', runs_on: 'scheduler', status: 'active',
       label: 'Review after Union Budget', params: { review_on: daysAhead(52) },
@@ -219,13 +219,13 @@ window.MOCK = {
 
     { id: 't_06', thesis_id: 'th_asian', symbol: 'ASIANPAINT', type: 'price', runs_on: 'kite_alert', status: 'fired',
       label: 'Falls below ₹2,450', params: { direction: 'down', level: 2450 },
-      origin_note_id: 'n_09', kite_alert_name: 'NA·th_asian·t_06', created_at: daysAgo(40), fired_at: daysAgo(2) },
+      origin_note_id: 'n_09', kite_alert_name: 'IB·th_asian·t_06', created_at: daysAgo(40), fired_at: daysAgo(2) },
 
     { id: 't_07', thesis_id: 'th_dmart', symbol: 'DMART', type: 'time', runs_on: 'scheduler', status: 'active',
       label: 'Six-month review', params: { review_on: daysAhead(150) },
       origin_note_id: 'n_10', created_at: daysAgo(30) },
 
-    // US triggers: price types run on New App's price watch (Kite alerts only cover NSE/BSE)
+    // US triggers: price types run on Investor Buddy's price watch (Kite alerts only cover NSE/BSE)
     { id: 't_10', thesis_id: 'th_msft', symbol: 'MSFT', type: 'time', runs_on: 'scheduler', status: 'fired',
       label: 'Six-month review', params: { review_on: daysAgo(0) }, origin_note_id: null, created_at: daysAgo(180), fired_at: daysAgo(0) },
     { id: 't_11', thesis_id: 'th_msft', symbol: 'MSFT', type: 'target', runs_on: 'price_watch', status: 'active',
