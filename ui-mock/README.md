@@ -40,6 +40,7 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 | Dashboard: KPIs (INR, India/US split), banners (new trades, fired triggers, Vested upload due), filters (attention, market, broker), chart grid / table | `#/home` |
 | Capture the why: new buy (3 steps), added shares, or sold (closes the thesis if fully sold) | `#/capture/:syncEventId` |
 | Stock record: chart, Thesis / Notes / Triggers / History, per-broker position, "Open in <broker>" | `#/stock/:symbol` |
+| **Notes**: every note per stock, newest first; stock list ordered by latest note; search; quick add | `#/notes`, `#/notes/:symbol` |
 | What-changed brief | `#/brief/:symbol` |
 | Triggers table | `#/triggers` |
 | Inbox and review | `#/inbox`, `#/review/:eventId` |

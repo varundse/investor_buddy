@@ -277,3 +277,17 @@ ul.clean li > span.meta:last-child { text-align: right; max-width: 65%; }
 .bubble.below .bubble-tail i:nth-child(1) { width: 12px; height: 12px; left: 3px; top: 6px; }
 .bubble.below .bubble-tail i:nth-child(2) { width: 7px; height: 7px; left: 6px; top: -5px; }
 .legend .hint { margin-left: auto; color: var(--brand); font-weight: 600; }
+
+/* ---------- notes tab ---------- */
+.notes-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.notes-side { padding: 6px; position: sticky; top: 20px; }
+.ns-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.ns-row:hover { background: var(--surface-2); }
+.ns-row.on { background: var(--brand-soft); }
+.ns-row.on b { color: var(--brand); }
+.ns-count { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.notes-group { margin-bottom: 26px; }
+.ng-head { margin: 0 2px 10px; }
+.ng-sym { font-weight: 700; font-size: 16px; color: var(--ink); text-decoration: none; margin-right: 6px; }
+.ng-sym:hover { color: var(--brand); }
+@media (max-width: 900px) { .notes-layout { grid-template-columns: 1fr; } .notes-side { position: static; } }

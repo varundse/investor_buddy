@@ -307,7 +307,7 @@ const App = (() => {
     const item = (key, ic, label, badge) => `<a href="#/${key}" class="${active === key ? 'on' : ''}"><span class="ic">${ic}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
     return `<aside class="side">
       <div class="brandmark"><div class="logo">IB</div>Investor Buddy</div>
-      <nav>${item('home', '▦', 'Hub')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
+      <nav>${item('home', '▦', 'Hub')}${item('notes', '💭', 'Notes')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
       <div class="foot">
         <div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>
         ${db.connections.map((c) => `<div>${connLine(c)}</div>`).join('')}
@@ -522,11 +522,7 @@ const App = (() => {
         ${th.status !== 'closed' ? `<button class="btn secondary" onclick="App.reviseThesis('${sym}')">Revise thesis</button>` : ''}`
         : `<div class="card"><div class="empty"><div class="big">✎</div>${p ? `No thesis for ${sym} yet. Write down why you bought it.` : `You’re watching ${sym}. Write down why, before you buy. It becomes your thesis if you do.`}<br><br>${startCta(p ? 'Write why you bought' : 'Write why you’re watching')}</div></div>`;
     } else if (ui.stockTab === 'notes') {
-      body = notes.length ? `<div class="timeline">${notes.map((n) => `<div class="tl-item ${n.stance}"><div class="card">
-          <div class="row between"><span class="meta">${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span><span class="pill ${n.stance}">${n.stance}</span></div>
-          <p style="color:var(--ink)">${esc(n.body)}</p>${n.url ? `<div class="meta" style="margin-top:6px"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>` : ''}
-          ${n.kind === 'screenshot' ? '<div style="margin-top:8px;height:90px;max-width:260px;border-radius:8px;background:repeating-linear-gradient(45deg,#eceef1,#eceef1 8px,#f6f7f9 8px,#f6f7f9 16px);display:grid;place-items:center" class="meta">screenshot</div>' : ''}
-        </div></div>`).join('')}</div>` : '<div class="empty">No notes yet. Use the box above, or click the chart.</div>';
+      body = notes.length ? `<div class="timeline">${notes.map((n) => noteCard(n)).join('')}</div>` : '<div class="empty">No notes yet. Use the box above, or click the chart.</div>';
     } else if (ui.stockTab === 'triggers') {
       const order = { proposed: 0, fired: 1, active: 2 };
       body = th ? `<button class="btn primary" style="margin-bottom:14px" onclick="App.openNewTrigger('${sym}')">+ New trigger</button>` + trigs.sort((a, b) => order[a.status] - order[b.status]).map((t) => triggerCard(t)).join('')
@@ -851,6 +847,63 @@ const App = (() => {
     </div>`;
   };
 
+  // ----- notes (all stocks) -----
+  // GET /notes  -> every note, grouped per stock; newest first inside each stock
+  const noteCard = (n, { showSymbol = false } = {}) => {
+    const ccy = ccyOf(n.symbol);
+    return `<div class="tl-item ${n.stance}"><div class="card note-card">
+      <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span><span class="pill ${n.stance}">${n.stance}</span></div>
+      <p style="color:var(--ink)">${esc(n.body)}</p>${n.url ? `<div class="meta" style="margin-top:6px"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>` : ''}
+      ${n.kind === 'screenshot' ? '<div style="margin-top:8px;height:90px;max-width:260px;border-radius:8px;background:repeating-linear-gradient(45deg,#eceef1,#eceef1 8px,#f6f7f9 8px,#f6f7f9 16px);display:grid;place-items:center" class="meta">screenshot</div>' : ''}
+    </div></div>`;
+  };
+
+  screens.notes = (selected) => {
+    const q = (ui.noteSearch || '').trim().toLowerCase();
+    const match = (n) => !q || n.body.toLowerCase().includes(q) || n.symbol.toLowerCase().includes(q);
+    // stocks with notes, most recently noted first
+    const bySym = {};
+    db.notes.forEach((n) => { (bySym[n.symbol] = bySym[n.symbol] || []).push(n); });
+    Object.values(bySym).forEach((ns) => ns.sort((a, b) => b.created_at.localeCompare(a.created_at)));
+    const stocks = Object.keys(bySym).sort((a, b) => bySym[b][0].created_at.localeCompare(bySym[a][0].created_at));
+    const sel = selected && bySym[selected] ? selected : '';
+    const total = db.notes.length;
+
+    const side = `<div class="card notes-side">
+      <a class="ns-row ${!sel ? 'on' : ''}" href="#/notes"><span class="grow"><b>All stocks</b></span><span class="ns-count">${total}</span></a>
+      ${stocks.map((sym) => { const th = thesisBySym(sym); return `<a class="ns-row ${sel === sym ? 'on' : ''}" href="#/notes/${sym}">
+        <span class="grow"><b>${sym}</b>${th && th.status !== 'closed' ? '' : ' <span class="meta">· no thesis</span>'}<div class="meta">Latest ${rel(bySym[sym][0].created_at)}</div></span>
+        <span class="ns-count">${bySym[sym].length}</span></a>`; }).join('')}
+    </div>`;
+
+    const group = (sym) => {
+      const ns = bySym[sym].filter(match);
+      if (!ns.length) return '';
+      const th = thesisBySym(sym);
+      return `<div class="notes-group">
+        <div class="row between ng-head"><div><a href="#/stock/${sym}" class="ng-sym">${sym}</a> <span class="meta">${esc(inst(sym).name)}${th && th.status !== 'closed' ? ` · ${esc(th.summary)}` : ''}</span></div>
+          ${!sel ? `<a class="meta" href="#/notes/${sym}">${ns.length} note${ns.length === 1 ? '' : 's'} ›</a>` : ''}</div>
+        <div class="timeline">${ns.map((n) => noteCard(n)).join('')}</div></div>`;
+    };
+    const body = sel ? group(sel) : stocks.map(group).join('');
+
+    return `<div class="page">
+      <div class="pagehead"><div><h1>Notes</h1><div class="sub">Every note you’ve written, per stock, newest first.</div></div>
+        <div class="actions"><input type="text" style="width:260px" placeholder="Search notes…" value="${esc(ui.noteSearch || '')}" oninput="App.searchNotes(this.value)"></div></div>
+      <div class="notes-layout">
+        <div>${side}</div>
+        <div>
+          ${sel ? `<div class="quick-note" style="margin:0 0 16px"><span class="qn-ic">💭</span>
+            <input type="text" id="qn" placeholder="Add a note on ${sel}…" onkeydown="if(event.key==='Enter')App.quickNote('${sel}')">
+            <button class="btn primary small" onclick="App.quickNote('${sel}')">Add note</button>
+            <button class="btn ghost small" onclick="App.openNote('${sel}')">More…</button>
+            <a class="btn ghost small" href="#/stock/${sel}">Open ${sel} ›</a></div>` : ''}
+          ${body || `<div class="card"><div class="empty"><div class="big">💭</div>${q ? `No notes match “${esc(q)}”.` : 'No notes yet. Click any point on a chart in the Hub to add one.'}</div></div>`}
+        </div>
+      </div>
+    </div>`;
+  };
+
   // ----- account -----
   screens.account = () => {
     const u = db.user;
@@ -951,7 +1004,7 @@ const App = (() => {
   }
 
   // ---------- router ----------
-  const TABS = ['home', 'triggers', 'inbox', 'brokers', 'account'];
+  const TABS = ['home', 'notes', 'triggers', 'inbox', 'brokers', 'account'];
   function render() {
     const [, route = 'login', arg] = (location.hash || '#/login').split('/');
     const fn = screens[route] || screens.home;
@@ -1147,6 +1200,12 @@ const App = (() => {
       if (!m.body.trim()) return toast('Write something first');
       const trig = addNote(m.sym, { kind: m.kind2, stance: m.stance, body: m.body, url: m.url || undefined });
       afterNote(m.sym, trig, 'Note saved', true);
+    },
+    searchNotes(v) {
+      ui.noteSearch = v;
+      const pos = document.activeElement && document.activeElement.selectionStart;
+      render();
+      const i = document.querySelector('.pagehead input'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
     },
     // inline box under the stock chart
     quickNote(sym) {
