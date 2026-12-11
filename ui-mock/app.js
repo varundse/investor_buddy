@@ -87,6 +87,23 @@ const App = (() => {
   const notesOf = (tid) => db.notes.filter((n) => n.thesis_id === tid).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const notesFor = (sym) => db.notes.filter((n) => n.symbol === sym).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const noteDate = (n) => (n.anchor ? n.anchor.date : n.created_at.slice(0, 10));
+  // calendar day in IST (all mock timestamps are IST-based)
+  const istDay = (iso) => new Date(new Date(iso).getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  // Orders in this stock on the day a note was written, merged per side (total qty, weighted avg price)
+  function tradesOnNoteDay(n) {
+    const day = istDay(n.created_at);
+    const out = {};
+    db.trades.filter((t) => t.symbol === n.symbol && istDay(t.executed_at) === day).forEach((t) => {
+      const g = out[t.side] || (out[t.side] = { side: t.side, quantity: 0, cost: 0, priced: 0, brokers: new Set(), estimated: false });
+      g.quantity += t.quantity; g.brokers.add(t.broker);
+      if (t.price != null) { g.cost += t.quantity * t.price; g.priced += t.quantity; }
+      if (t.price_estimated) g.estimated = true;
+    });
+    return ['BUY', 'SELL'].filter((k) => out[k]).map((k) => ({ ...out[k], avg: out[k].priced ? out[k].cost / out[k].priced : null }));
+  }
+  const tradeTags = (n) => tradesOnNoteDay(n).map((g) => `<span class="trade-tag ${g.side === 'BUY' ? 'buy' : 'sell'}"><b>${g.side === 'BUY' ? 'Bought' : 'Sold'}</b>
+      ${g.quantity} share${g.quantity === 1 ? '' : 's'}${g.avg != null ? ` @ ${g.estimated ? '≈ ' : ''}${money(g.avg, ccyOf(n.symbol))} avg` : ''}
+      <span class="tt-broker">· ${[...g.brokers].map((b) => BROKERS[b].name).join(', ')}</span></span>`).join('');
   const triggersOf = (tid) => db.triggers.filter((t) => t.thesis_id === tid);
   const unreviewed = () => db.trigger_events.filter((e) => e.status === 'unreviewed');
   const pendingSync = () => db.sync_events.filter((e) => e.status === 'pending' && !['WATCH', 'THESIS'].includes(e.type));
@@ -225,7 +242,7 @@ const App = (() => {
     const xd = el.querySelector('.xdot'); xd.setAttribute('cx', px); xd.setAttribute('cy', py); xd.style.display = '';
     const tip = el.querySelector('.tip');
     const vsAvg = c.avg ? ` · <span>${pct((p.close / c.avg - 1) * 100)} vs avg</span>` : '';
-    const notes = (c.noteAt[i] || []).map((n) => `<div style="margin-top:4px;opacity:.9">${KIND_ICON[n.kind]} ${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>`).join('');
+    const notes = (c.noteAt[i] || []).map((n) => `<div style="margin-top:4px;opacity:.9">${tradesOnNoteDay(n).map((g) => `<b>${g.side === 'BUY' ? 'Bought' : 'Sold'} ${g.quantity}${g.avg != null ? ` @ ${money(g.avg, c.ccy)}` : ''}</b> · `).join('')}${KIND_ICON[n.kind]} ${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>`).join('');
     tip.innerHTML = `${fmtDate(p.date)}<br><b>${money(p.close, c.ccy)}</b>${vsAvg}${notes}<div class="tip-hint">💭 Click to add a note here</div>`;
     tip.style.display = '';
     tip.style.left = `${Math.max(70, Math.min(r.width - 70, (px * r.width) / c.w))}px`;
@@ -690,7 +707,7 @@ const App = (() => {
         <div class="card"><h3 style="line-height:1.35;font-size:16px">${esc(th.summary)}</h3><p style="font-style:italic">“${esc(th.raw_reason)}”</p><div class="meta" style="margin-top:6px">Written ${fmtDate(th.created_at)} · ${th.horizon}</div></div>
         <div class="card"><h3>You said this would change your mind</h3><ul class="clean">${th.change_my_mind.map((a) => `<li><span>✕</span><span class="grow">${esc(a)}</span></li>`).join('')}</ul></div>
         <div class="section-title">Your notes since ${lastDecision ? 'your last decision' : 'then'} (${notesSince.length})</div>
-        ${notesSince.length ? notesSince.map((n) => `<div class="card"><div class="row between"><span class="meta">${KIND_ICON[n.kind]} ${fmtDate(n.created_at)}</span><span class="pill ${n.stance}">${n.stance}</span></div><p style="color:var(--ink)">${esc(n.body)}</p></div>`).join('') : '<div class="meta">No notes.</div>'}
+        ${notesSince.length ? notesSince.map((n) => `<div class="card"><div class="row between"><span class="meta">${KIND_ICON[n.kind]} ${fmtDate(n.created_at)}</span><span class="pill ${n.stance}">${n.stance}</span></div>${tradeTags(n) ? `<div class="trade-tags">${tradeTags(n)}</div>` : ''}<p style="color:var(--ink)">${esc(n.body)}</p></div>`).join('') : '<div class="meta">No notes.</div>'}
         <div class="section-title">What changed</div>
         ${b ? briefBlock(b) : `<button class="btn secondary" onclick="App.generateBrief('${e.symbol}', true)">Generate brief ✦</button>`}
       </div><div class="sticky">${decisionPanel}</div></div>
@@ -853,6 +870,7 @@ const App = (() => {
     const ccy = ccyOf(n.symbol);
     return `<div class="tl-item ${n.stance}"><div class="card note-card">
       <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span><span class="pill ${n.stance}">${n.stance}</span></div>
+      ${(() => { const t = tradeTags(n); return t ? `<div class="trade-tags">${t}</div>` : ''; })()}
       <p style="color:var(--ink)">${esc(n.body)}</p>${n.url ? `<div class="meta" style="margin-top:6px"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>` : ''}
       ${n.kind === 'screenshot' ? '<div style="margin-top:8px;height:90px;max-width:260px;border-radius:8px;background:repeating-linear-gradient(45deg,#eceef1,#eceef1 8px,#f6f7f9 8px,#f6f7f9 16px);display:grid;place-items:center" class="meta">screenshot</div>' : ''}
     </div></div>`;
@@ -1095,6 +1113,9 @@ const App = (() => {
         if (x.kind === 'new' || x.kind === 'added') events.push({ type: 'BUY', symbol: x.symbol, quantity: x.delta, price: +x.price.toFixed(2) });
         if (x.kind === 'reduced') events.push({ type: 'SELL', symbol: x.symbol, quantity: x.delta, price: null });
       });
+      // POST /uploads commit also records inferred trades (Vested reports no order history; sells priced from the feed)
+      events.forEach((e) => db.trades.push({ id: id('tr'), symbol: e.symbol, broker: b, side: e.type, quantity: e.quantity,
+        price: e.price != null ? e.price : (db.quotes[e.symbol] || {}).ltp ?? null, price_estimated: e.price == null, executed_at: NOW.toISOString(), source: 'upload' }));
       events.forEach((e) => db.sync_events.push({ id: id('se'), broker: b, currency: 'USD', exchange: (position(e.symbol) || {}).exchange || 'NASDAQ', detected_at: NOW.toISOString(), status: 'pending', source: 'upload', ...e }));
       const c = conn(b); c.status = 'connected'; c.last_synced_at = NOW.toISOString(); c.last_file = u.fileName;
       ui.upload = null;

@@ -58,8 +58,26 @@ window.MOCK = {
     // US — Vested (from last CSV upload) and INDmoney (API). MSFT is held at both.
     { broker: 'vested', currency: 'USD', symbol: 'MSFT', exchange: 'NASDAQ', quantity: 4, average_price: 405.0, first_bought_on: daysAgo(300), thesis_id: 'th_msft' },
     { broker: 'vested', currency: 'USD', symbol: 'NVDA', exchange: 'NASDAQ', quantity: 12, average_price: 121.5, first_bought_on: daysAgo(400), thesis_id: 'th_nvda' },
-    { broker: 'indmoney', currency: 'USD', symbol: 'MSFT', exchange: 'NASDAQ', quantity: 2, average_price: 438.0, first_bought_on: daysAgo(90), thesis_id: 'th_msft' },
+    { broker: 'indmoney', currency: 'USD', symbol: 'MSFT', exchange: 'NASDAQ', quantity: 2, average_price: 438.0, first_bought_on: daysAgo(150), thesis_id: 'th_msft' },
     { broker: 'indmoney', currency: 'USD', symbol: 'GOOGL', exchange: 'NASDAQ', quantity: 8, average_price: 168.0, first_bought_on: daysAgo(200), thesis_id: 'th_googl' },
+  ],
+
+  // GET /trades?symbol=  — executed buys/sells, one row per order fill.
+  // Zerodha/INDmoney: from the broker API on sync. Vested: inferred from the upload diff (dated the upload day).
+  // Notes show a Bought/Sold tag when a trade in the same stock happened on the day the note was written.
+  trades: [
+    { id: 'tr_01', symbol: 'HDFCBANK', broker: 'zerodha', side: 'BUY', quantity: 40, price: 1612.4, executed_at: daysAgo(410) },
+    { id: 'tr_02', symbol: 'ASIANPAINT', broker: 'zerodha', side: 'BUY', quantity: 12, price: 2890.0, executed_at: daysAgo(300) },
+    { id: 'tr_03', symbol: 'TITAN', broker: 'zerodha', side: 'BUY', quantity: 15, price: 3280.0, executed_at: daysAgo(220) },
+    { id: 'tr_04', symbol: 'POLYCAB', broker: 'zerodha', side: 'BUY', quantity: 6, price: 5890.0, executed_at: daysAgo(130) },
+    { id: 'tr_05', symbol: 'POLYCAB', broker: 'zerodha', side: 'BUY', quantity: 4, price: 5978.75, executed_at: daysAgo(130) },
+    { id: 'tr_06', symbol: 'POLYCAB', broker: 'zerodha', side: 'SELL', quantity: 2, price: 6612.0, executed_at: daysAgo(60) },
+    { id: 'tr_07', symbol: 'DMART', broker: 'zerodha', side: 'BUY', quantity: 10, price: 3995.0, executed_at: daysAgo(75) },
+    { id: 'tr_08', symbol: 'TRENT', broker: 'zerodha', side: 'BUY', quantity: 6, price: 6840.0, executed_at: daysAgo(1) },
+    { id: 'tr_09', symbol: 'NVDA', broker: 'vested', side: 'BUY', quantity: 12, price: 121.5, executed_at: daysAgo(400) },
+    { id: 'tr_10', symbol: 'MSFT', broker: 'vested', side: 'BUY', quantity: 4, price: 405.0, executed_at: daysAgo(300) },
+    { id: 'tr_11', symbol: 'GOOGL', broker: 'indmoney', side: 'BUY', quantity: 8, price: 168.0, executed_at: daysAgo(200) },
+    { id: 'tr_12', symbol: 'MSFT', broker: 'indmoney', side: 'BUY', quantity: 2, price: 438.0, executed_at: daysAgo(150) },
   ],
 
   // GET /sync/events?status=pending
@@ -180,6 +198,10 @@ window.MOCK = {
     { id: 'n_05', thesis_id: 'th_titan', created_at: daysAgo(60), kind: 'screenshot', stance: 'weakens', body: 'Gold at record high, jewellery volumes down per industry data.' },
     { id: 'n_06', thesis_id: 'th_titan', created_at: daysAgo(12), kind: 'voice', stance: 'neutral', body: 'Check again after Q3 results. If jewellery growth is under 10% I’ll rethink.' },
 
+    // written on days with trades -> shown with a Bought / Sold tag
+    { id: 'n_16', thesis_id: 'th_dmart', created_at: daysAgo(75), kind: 'text', stance: 'strengthens', body: 'Started a position after the post-results dip. Monthly-basket thesis still intact.' },
+    { id: 'n_17', thesis_id: 'th_polycab', created_at: daysAgo(60), kind: 'text', stance: 'neutral', body: 'Trimmed after the run-up. Position had grown too big for my comfort; thesis unchanged.' },
+    { id: 'n_18', thesis_id: 'th_polycab', created_at: daysAgo(130), kind: 'text', stance: 'strengthens', body: 'Bought in two lots today. Wires & cables order books look full.' },
     { id: 'n_07', thesis_id: 'th_polycab', created_at: daysAgo(100), kind: 'link', stance: 'strengthens', body: 'Budget: capex allocation up 11%', url: 'https://example.com/budget-capex' },
 
     { id: 'n_08', thesis_id: 'th_asian', created_at: daysAgo(160), kind: 'text', stance: 'weakens', body: 'New entrant offering dealers 2x margins in my city. Two local dealers switched.' },

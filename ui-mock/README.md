@@ -72,6 +72,7 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 | `sync_events` | `POST /sync`, `GET /sync/events?status=pending` (`source: api | upload`) | Investor Buddy |
 | `theses`, `decisions` | as before; decisions add `added`, `trimmed`, `sold` | Investor Buddy |
 | `notes` | `GET /notes?symbol=`, `POST /notes { symbol, kind, stance, body, url?, anchor? }` — thesis_id optional | Investor Buddy |
+| `trades` | `GET /trades?symbol=` — executed buys/sells (broker APIs; Vested inferred from upload diffs, sells priced from the feed). Notes show a **Bought/Sold** tag (total qty, weighted avg price, broker) when the same stock traded on the day the note was written | Brokers |
 | `dashboard` | `GET /dashboard`, `PUT /dashboard { hidden: [symbol], watchlist: [{ symbol, added_at }] }` | Investor Buddy |
 | `instruments` | `GET /instruments?q=` (Add stock search) | Licensed feed |
 | `triggers` | as before; `runs_on`: `kite_alert` (NSE/BSE + Zerodha connected), `price_watch` (everything else), `scheduler`, `event_feed` | Kite / Investor Buddy |
