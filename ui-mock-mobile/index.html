@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New App — UI mock (v1 on Zerodha)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="stage">
+    <nav class="index" id="index">
+      <h1>New App · UI mock</h1>
+      <p>Clickable v1 mock. Actions change in-memory mock data; reload or reset to start over.</p>
+      <h2>Onboarding</h2>
+      <a href="#/login">Sign in with Zerodha</a>
+      <a href="#/capture/se_01">Capture the why (new buy)</a>
+      <h2>Main tabs</h2>
+      <a href="#/home">Portfolio</a>
+      <a href="#/triggers">Triggers</a>
+      <a href="#/inbox">Inbox</a>
+      <a href="#/account">Account</a>
+      <h2>Stock record</h2>
+      <a href="#/stock/TITAN">Stock: thesis &amp; ledger</a>
+      <a href="#/note/TITAN">Add a note</a>
+      <a href="#/brief/TITAN">What-changed brief</a>
+      <a href="#/new-trigger/TITAN">New trigger</a>
+      <h2>Review loop</h2>
+      <a href="#/review/te_01">Review card (event trigger)</a>
+      <a href="#/review/te_02">Review card (Kite price alert)</a>
+      <button class="reset" onclick="App.reset()">Reset mock data</button>
+    </nav>
+
+    <div class="phone">
+      <div class="statusbar"><span>10:30</span><span class="mockflag">MOCK DATA</span><span>●●●● 5G ▮</span></div>
+      
+      <main class="screen" id="screen"></main>
+      <nav class="tabbar" id="tabbar"></nav>
+      <div id="overlay"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
