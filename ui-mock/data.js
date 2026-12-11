@@ -66,9 +66,13 @@ window.MOCK = {
   // Zerodha/INDmoney: from the broker API on sync. Vested: inferred from the upload diff (dated the upload day).
   // Notes show a Bought/Sold tag when a trade in the same stock happened on the day the note was written.
   trades: [
-    { id: 'tr_01', symbol: 'HDFCBANK', broker: 'zerodha', side: 'BUY', quantity: 40, price: 1612.4, executed_at: daysAgo(410) },
-    { id: 'tr_02', symbol: 'ASIANPAINT', broker: 'zerodha', side: 'BUY', quantity: 12, price: 2890.0, executed_at: daysAgo(300) },
-    { id: 'tr_03', symbol: 'TITAN', broker: 'zerodha', side: 'BUY', quantity: 15, price: 3280.0, executed_at: daysAgo(220) },
+    { id: 'tr_01', symbol: 'HDFCBANK', broker: 'zerodha', side: 'BUY', quantity: 30, price: 1599.2, executed_at: daysAgo(410) },
+    { id: 'tr_13', symbol: 'HDFCBANK', broker: 'zerodha', side: 'BUY', quantity: 10, price: 1652.0, executed_at: daysAgo(5) },
+    { id: 'tr_02', symbol: 'ASIANPAINT', broker: 'zerodha', side: 'BUY', quantity: 24, price: 2890.0, executed_at: daysAgo(300) },
+    { id: 'tr_14', symbol: 'ASIANPAINT', broker: 'zerodha', side: 'SELL', quantity: 12, price: 2438.5, executed_at: daysAgo(2) },
+    { id: 'tr_03', symbol: 'TITAN', broker: 'zerodha', side: 'BUY', quantity: 10, price: 3155.0, executed_at: daysAgo(220) },
+    { id: 'tr_15', symbol: 'TITAN', broker: 'zerodha', side: 'BUY', quantity: 3, price: 3518.0, executed_at: daysAgo(12) },
+    { id: 'tr_16', symbol: 'TITAN', broker: 'zerodha', side: 'BUY', quantity: 2, price: 3548.0, executed_at: daysAgo(12) },
     { id: 'tr_04', symbol: 'POLYCAB', broker: 'zerodha', side: 'BUY', quantity: 6, price: 5890.0, executed_at: daysAgo(130) },
     { id: 'tr_05', symbol: 'POLYCAB', broker: 'zerodha', side: 'BUY', quantity: 4, price: 5978.75, executed_at: daysAgo(130) },
     { id: 'tr_06', symbol: 'POLYCAB', broker: 'zerodha', side: 'SELL', quantity: 2, price: 6612.0, executed_at: daysAgo(60) },
@@ -202,6 +206,8 @@ window.MOCK = {
     { id: 'n_16', thesis_id: 'th_dmart', created_at: daysAgo(75), kind: 'text', stance: 'strengthens', body: 'Started a position after the post-results dip. Monthly-basket thesis still intact.' },
     { id: 'n_17', thesis_id: 'th_polycab', created_at: daysAgo(60), kind: 'text', stance: 'neutral', body: 'Trimmed after the run-up. Position had grown too big for my comfort; thesis unchanged.' },
     { id: 'n_18', thesis_id: 'th_polycab', created_at: daysAgo(130), kind: 'text', stance: 'strengthens', body: 'Bought in two lots today. Wires & cables order books look full.' },
+    { id: 'n_19', thesis_id: 'th_hdfc', created_at: daysAgo(5), kind: 'text', stance: 'strengthens', body: 'Added 10 more on the dip. Deposit growth numbers out this week look better than feared.' },
+    { id: 'n_20', thesis_id: 'th_asian', created_at: daysAgo(2), kind: 'text', stance: 'weakens', body: 'Sold half after it broke ₹2,450. New entrant is clearly winning dealers; keeping the rest until Q3 results.' },
     { id: 'n_07', thesis_id: 'th_polycab', created_at: daysAgo(100), kind: 'link', stance: 'strengthens', body: 'Budget: capex allocation up 11%', url: 'https://example.com/budget-capex' },
 
     { id: 'n_08', thesis_id: 'th_asian', created_at: daysAgo(160), kind: 'text', stance: 'weakens', body: 'New entrant offering dealers 2x margins in my city. Two local dealers switched.' },

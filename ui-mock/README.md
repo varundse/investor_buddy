@@ -37,13 +37,13 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 | Screen | Route |
 |---|---|
 | Sign in (Google / email) | `#/login` |
-| Dashboard: KPIs (INR, India/US split), banners (new trades, fired triggers, Vested upload due), filters (attention, market, broker), chart grid / table | `#/home` |
+| **Hub**: Invested, Current value, Triggers fired; filters (attention, market, broker); two-column chart grid / table | `#/home` |
 | Capture the why: new buy (3 steps), added shares, or sold (closes the thesis if fully sold) | `#/capture/:syncEventId` |
 | Stock record: chart, Thesis / Notes / Triggers / History, per-broker position, "Open in <broker>" | `#/stock/:symbol` |
 | **Notes**: every note per stock, newest first; stock list ordered by latest note; search; quick add | `#/notes`, `#/notes/:symbol` |
 | What-changed brief | `#/brief/:symbol` |
 | Triggers table | `#/triggers` |
-| Inbox and review | `#/inbox`, `#/review/:eventId` |
+| **Inbox**: new trades waiting for a "why", Vested upload reminder, fired triggers; review | `#/inbox`, `#/review/:eventId` |
 | **Brokers**: status, sync, upload, connect, disconnect | `#/brokers` |
 | **Connect** an API broker | `#/connect/zerodha`, `#/connect/indmoney` |
 | **Vested upload**: template download, CSV pick (parsed in the browser), column mapping, diff, import | `#/upload/vested` |

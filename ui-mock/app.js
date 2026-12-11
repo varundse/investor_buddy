@@ -318,7 +318,7 @@ const App = (() => {
   };
 
   function sidebar(active) {
-    const n = unreviewed().length;
+    const n = unreviewed().length + pendingSync().length;
     const proposed = db.triggers.filter((t) => t.status === 'proposed').length;
     const brokerAlert = db.connections.filter(isStale).length;
     const item = (key, ic, label, badge) => `<a href="#/${key}" class="${active === key ? 'on' : ''}"><span class="ic">${ic}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
@@ -362,9 +362,7 @@ const App = (() => {
 
   // ----- dashboard -----
   screens.home = () => {
-    const sync = pendingSync();
     const inbox = unreviewed();
-    const stale = db.connections.filter(isStale);
     const all = positions();
     let invested = 0, value = 0, day = 0, prev = 0, usValue = 0, usUSD = 0;
     all.forEach((p) => { const q = quote(p.symbol); if (!q) return; const f = (n) => toINR(n, p.currency);
@@ -417,13 +415,9 @@ const App = (() => {
 
     const brokerOpts = [['all', 'All brokers'], ...db.connections.filter((c) => c.status !== 'disconnected').map((c) => [c.broker, BROKERS[c.broker].name])];
     return `<div class="page">
-      <div class="pagehead"><div><h1>Hub</h1><div class="sub">${db.connections.filter((c) => c.status !== 'disconnected').map((c) => connLine(c).replace(/<[^>]+>⚠<\/span>/, '')).join(' · ')} · Prices from a licensed feed, 15 min delayed</div></div>
+      <div class="pagehead"><div><h1>Hub</h1></div>
         <div class="actions"><button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button><button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
 
-      ${sync.length || stale.length ? `<div class="banners">
-        ${sync.map((s) => `<div class="banner brand" onclick="App.go('#/capture/${s.id}')"><div class="ic">✎</div><div class="grow"><b>${s.type === 'BUY' ? ((thesisBySym(s.symbol) || {}).status && thesisBySym(s.symbol).status !== 'closed' ? 'Added' : 'New buy') : 'Sold'} on ${BROKERS[s.broker].name}: ${s.symbol}</b><span>${s.quantity} shares${s.price ? ` at ${money(s.price, s.currency)}` : ''}. Why did you ${s.type === 'BUY' ? 'buy' : 'sell'}?</span></div><div>›</div></div>`).join('')}
-        ${stale.map((c) => `<div class="banner amber" onclick="App.go('#/upload/${c.broker}')"><div class="ic">⤒</div><div class="grow"><b>${BROKERS[c.broker].name} holdings are ${daysSince(c.last_synced_at)} days old</b><span>Upload your latest holdings so Investor Buddy can spot new buys and sells.</span></div><div>›</div></div>`).join('')}
-      </div>` : ''}
 
       <div class="kpis">
         <div class="kpi"><div class="lbl">Invested</div><div class="val">${inr0(invested)}</div></div>
@@ -648,6 +642,8 @@ const App = (() => {
   // ----- inbox -----
   screens.inbox = () => {
     const open = unreviewed();
+    const sync = pendingSync();
+    const stale = db.connections.filter(isStale);
     const done = db.trigger_events.filter((e) => e.status === 'reviewed');
     const row = (e) => {
       const t = db.triggers.find((x) => x.id === e.trigger_id);
@@ -660,7 +656,11 @@ const App = (() => {
         ${e.status === 'unreviewed' ? '<button class="btn primary">Review</button>' : ''}</div></div>`;
     };
     return `<div class="page">
-      <div class="pagehead"><div><h1>Inbox</h1><div class="sub">Fired triggers waiting for your decision</div></div></div>
+      <div class="pagehead"><div><h1>Inbox</h1><div class="sub">New trades to explain and fired triggers waiting for your decision</div></div></div>
+      ${sync.length || stale.length ? `<div class="banners" style="margin-bottom:14px">
+        ${sync.map((s) => `<div class="banner brand" onclick="App.go('#/capture/${s.id}')"><div class="ic">✎</div><div class="grow"><b>${s.type === 'BUY' ? ((thesisBySym(s.symbol) || {}).status && thesisBySym(s.symbol).status !== 'closed' ? 'Added' : 'New buy') : 'Sold'} on ${BROKERS[s.broker].name}: ${s.symbol}</b><span>${s.quantity} shares${s.price ? ` at ${money(s.price, s.currency)}` : ''}. Why did you ${s.type === 'BUY' ? 'buy' : 'sell'}?</span></div><div>›</div></div>`).join('')}
+        ${stale.map((c) => `<div class="banner amber" onclick="App.go('#/upload/${c.broker}')"><div class="ic">⤒</div><div class="grow"><b>${BROKERS[c.broker].name} holdings are ${daysSince(c.last_synced_at)} days old</b><span>Upload your latest holdings so Investor Buddy can spot new buys and sells.</span></div><div>›</div></div>`).join('')}
+      </div>` : ''}
       ${open.length ? open.map(row).join('') : '<div class="card"><div class="empty"><div class="big">✓</div>All caught up.</div></div>'}
       ${done.length ? `<div class="section-title">Reviewed</div>${done.map(row).join('')}` : ''}
     </div>`;
