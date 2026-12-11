@@ -1,4 +1,4 @@
-// New App — web UI mock. Plain JS, hash routing, in-memory state.
+// Investor Buddy — web UI mock. Plain JS, hash routing, in-memory state.
 // Brokers: Zerodha (Kite Connect API), INDmoney (API), Vested (manual CSV upload).
 // Every mutation is annotated with the backend call it stands in for.
 
@@ -43,9 +43,9 @@ const App = (() => {
 
   // ---------- brokers & positions ----------
   const BROKERS = {
-    zerodha: { name: 'Zerodha', app: 'Kite', method: 'Kite Connect API', how: 'Sign in with Kite. Holdings sync each time you open New App; the Kite session ends at 6 AM daily.' },
+    zerodha: { name: 'Zerodha', app: 'Kite', method: 'Kite Connect API', how: 'Sign in with Kite. Holdings sync each time you open Investor Buddy; the Kite session ends at 6 AM daily.' },
     indmoney: { name: 'INDmoney', app: 'INDmoney', method: 'INDmoney API', how: 'Approve read-only access in INDmoney. Holdings sync on open and on demand.' },
-    vested: { name: 'Vested', app: 'Vested', method: 'CSV upload', how: 'Vested has no API. Export your holdings as a CSV (or fill our template) and upload it. New App compares it with your last upload.' },
+    vested: { name: 'Vested', app: 'Vested', method: 'CSV upload', how: 'Vested has no API. Export your holdings as a CSV (or fill our template) and upload it. Investor Buddy compares it with your last upload.' },
   };
   const conn = (b) => db.connections.find((c) => c.broker === b);
   const live = (b) => { const c = conn(b); return c && c.status !== 'disconnected'; };
@@ -107,14 +107,14 @@ const App = (() => {
   const TYPE_LABEL = { price: 'Price level', pct_move: '% move', target: 'Target', time: 'Review date', event: 'Event' };
   const RUNS_ON = {
     kite_alert: '<span class="pill kite">Kite alert</span>',
-    price_watch: '<span class="pill app">New App price watch</span>',
-    scheduler: '<span class="pill app">New App scheduler</span>',
+    price_watch: '<span class="pill app">Investor Buddy price watch</span>',
+    scheduler: '<span class="pill app">Investor Buddy scheduler</span>',
     event_feed: '<span class="pill app">Event feed</span>',
   };
-  const RUNS_ON_TEXT = { kite_alert: 'Kite alert', price_watch: 'New App price watch', scheduler: 'New App scheduler', event_feed: 'Event feed' };
+  const RUNS_ON_TEXT = { kite_alert: 'Kite alert', price_watch: 'Investor Buddy price watch', scheduler: 'Investor Buddy scheduler', event_feed: 'Event feed' };
   const KIND_ICON = { text: '✎', link: '🔗', screenshot: '🖼', voice: '🎙' };
   const DECISION_LABEL = { hold: 'Hold', revise: 'Revise thesis', plan_to_sell: 'Plan to sell', snooze: 'Snooze', added: 'Added shares', trimmed: 'Trimmed', sold: 'Sold' };
-  // Price triggers go to Kite only for NSE/BSE stocks with Zerodha connected; everything else uses New App's price watch.
+  // Price triggers go to Kite only for NSE/BSE stocks with Zerodha connected; everything else uses Investor Buddy's price watch.
   const runsOnFor = (type, sym) => {
     if (type === 'time') return 'scheduler';
     if (type === 'event') return 'event_feed';
@@ -306,7 +306,7 @@ const App = (() => {
     const brokerAlert = db.connections.filter(isStale).length;
     const item = (key, ic, label, badge) => `<a href="#/${key}" class="${active === key ? 'on' : ''}"><span class="ic">${ic}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
     return `<aside class="side">
-      <div class="brandmark"><div class="logo">N</div>New App</div>
+      <div class="brandmark"><div class="logo">IB</div>Investor Buddy</div>
       <nav>${item('home', '▦', 'Dashboard')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
       <div class="foot">
         <div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>
@@ -323,9 +323,9 @@ const App = (() => {
   screens.login = () => `
     <div class="login">
       <div class="hero">
-        <div class="logo">N</div>
+        <div class="logo">IB</div>
         <h1>Remember why you bought.</h1>
-        <p>New App keeps the reason behind every stock you own, in India and the US, and tells you when that reason breaks.</p>
+        <p>Investor Buddy keeps the reason behind every stock you own, in India and the US, and tells you when that reason breaks.</p>
         <div class="feat">
           <div><span>✎</span><span>Write the why when you buy</span></div>
           <div><span>⚑</span><span>Triggers built from your own words</span></div>
@@ -335,11 +335,11 @@ const App = (() => {
       </div>
       <div class="panel"><div class="box">
         <h2>Sign in</h2>
-        <p class="meta" style="font-size:14px;margin:0 0 22px">Create a New App account, then connect your brokers.</p>
+        <p class="meta" style="font-size:14px;margin:0 0 22px">Create an Investor Buddy account, then connect your brokers.</p>
         <button class="btn secondary block" style="padding:12px" onclick="App.login()">Continue with Google</button>
         <input type="text" placeholder="you@example.com" style="margin-top:14px">
         <button class="btn primary block" style="padding:12px;margin-top:8px" onclick="App.login()">Continue with email</button>
-        <div class="notice">After sign-in, connect Zerodha (Kite Connect), INDmoney (API) or upload Vested holdings (CSV). New App never places orders and never recommends stocks. <span class="mockflag">MOCK</span></div>
+        <div class="notice">After sign-in, connect Zerodha (Kite Connect), INDmoney (API) or upload Vested holdings (CSV). Investor Buddy never places orders and never recommends stocks. <span class="mockflag">MOCK</span></div>
       </div></div>
     </div>`;
 
@@ -414,7 +414,7 @@ const App = (() => {
       ${sync.length || inbox.length || stale.length ? `<div class="banners">
         ${sync.map((s) => `<div class="banner brand" onclick="App.go('#/capture/${s.id}')"><div class="ic">✎</div><div class="grow"><b>${s.type === 'BUY' ? ((thesisBySym(s.symbol) || {}).status && thesisBySym(s.symbol).status !== 'closed' ? 'Added' : 'New buy') : 'Sold'} on ${BROKERS[s.broker].name}: ${s.symbol}</b><span>${s.quantity} shares${s.price ? ` at ${money(s.price, s.currency)}` : ''}. Why did you ${s.type === 'BUY' ? 'buy' : 'sell'}?</span></div><div>›</div></div>`).join('')}
         ${inbox.length ? `<div class="banner amber" onclick="App.go('#/inbox')"><div class="ic">⚑</div><div class="grow"><b>${inbox.length} trigger${inbox.length > 1 ? 's' : ''} fired</b><span>${inbox.map((e) => e.symbol).join(', ')}: review against your thesis</span></div><div>›</div></div>` : ''}
-        ${stale.map((c) => `<div class="banner amber" onclick="App.go('#/upload/${c.broker}')"><div class="ic">⤒</div><div class="grow"><b>${BROKERS[c.broker].name} holdings are ${daysSince(c.last_synced_at)} days old</b><span>Upload your latest holdings so New App can spot new buys and sells.</span></div><div>›</div></div>`).join('')}
+        ${stale.map((c) => `<div class="banner amber" onclick="App.go('#/upload/${c.broker}')"><div class="ic">⤒</div><div class="grow"><b>${BROKERS[c.broker].name} holdings are ${daysSince(c.last_synced_at)} days old</b><span>Upload your latest holdings so Investor Buddy can spot new buys and sells.</span></div><div>›</div></div>`).join('')}
       </div>` : ''}
 
       <div class="kpis">
@@ -634,7 +634,7 @@ const App = (() => {
           : t.status === 'fired' ? `<span class="meta">Fired ${rel(t.fired_at || NOW.toISOString())}</span>` : ''}</td></tr>`;
     };
     return `<div class="page">
-      <div class="pagehead"><div><h1>Triggers</h1><div class="sub">Price triggers on Indian stocks are Kite alerts. Price triggers on US stocks run on New App’s price watch. Time and event triggers run in New App. All of them only notify you.</div></div></div>
+      <div class="pagehead"><div><h1>Triggers</h1><div class="sub">Price triggers on Indian stocks are Kite alerts. Price triggers on US stocks run on Investor Buddy’s price watch. Time and event triggers run in Investor Buddy. All of them only notify you.</div></div></div>
       <div class="toolbar">${seg([['proposed', `Proposed (${count('proposed')})`], ['active', `Active (${count('active')})`], ['fired', `Fired (${count('fired')})`]], f, 'App.filterTriggers')}
         ${f === 'proposed' && list.length ? '<span class="meta">AI proposed these from your notes. Nothing is set until you confirm.</span>' : ''}</div>
       ${list.length ? `<table class="tbl"><thead><tr><th>Stock</th><th>Trigger</th><th>Type</th><th>When / level</th><th>Runs on</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table>`
@@ -685,7 +685,7 @@ const App = (() => {
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
           ${['hold', 'revise', 'plan_to_sell', 'snooze'].map((k) => `<button class="btn ${r.decision === k ? 'primary' : 'secondary'}" onclick="App.pickDecision('${eid}','${k}')">${DECISION_LABEL[k]}</button>`).join('')}</div>
         ${r.decision === 'snooze' ? `<label class="lbl">Ask me again in</label>${seg([[7, '1 week'], [30, '1 month'], [90, '3 months']], r.snooze, `App.pickSnooze.bind(null,'${eid}')`, true)}` : ''}
-        ${r.decision === 'plan_to_sell' ? `<div class="card" style="margin:12px 0 0;background:var(--surface-2)"><p style="margin:0">New App never sells for you. When you’re ready, sell in ${brokers}. The next sync${p && p.lots.some((l) => conn(l.broker).method === 'manual_upload') ? ' or Vested upload' : ''} will find the sale and ask you why.</p>
+        ${r.decision === 'plan_to_sell' ? `<div class="card" style="margin:12px 0 0;background:var(--surface-2)"><p style="margin:0">Investor Buddy never sells for you. When you’re ready, sell in ${brokers}. The next sync${p && p.lots.some((l) => conn(l.broker).method === 'manual_upload') ? ' or Vested upload' : ''} will find the sale and ask you why.</p>
           <div class="row wrap" style="margin-top:10px">${brokerButtons(e.symbol)}</div></div>` : ''}
         ${r.decision === 'revise' ? '<div class="meta" style="margin-top:10px">You’ll edit the thesis after recording this.</div>' : ''}
         <label class="lbl">Why? (optional)</label>
@@ -730,15 +730,15 @@ const App = (() => {
           ${off ? '' : `<li><span class="grow">${c.method === 'manual_upload' ? 'Last upload' : 'Last sync'}</span><span class="meta">${rel(c.last_synced_at)}${c.last_file ? ` · ${esc(c.last_file)}` : ''}</span></li>
           ${c.broker === 'zerodha' ? '<li><span class="grow">Session</span><span class="meta">Ends 6:00 AM tomorrow</span></li>' : ''}
           <li><span class="grow">Holdings</span><span class="meta">${lots.length} stock${lots.length === 1 ? '' : 's'}${lots.length ? ` · ${lots.map((l) => l.symbol).join(', ')}` : ''}</span></li>`}
-          <li><span class="grow">Price triggers</span><span class="meta">${c.price_alerts === 'kite' ? 'Created as Kite alerts' : 'New App price watch'}</span></li>
+          <li><span class="grow">Price triggers</span><span class="meta">${c.price_alerts === 'kite' ? 'Created as Kite alerts' : 'Investor Buddy price watch'}</span></li>
         </ul>
         <div class="row" style="margin-top:12px">${actions}</div></div>`;
     };
     return `<div class="page" style="max-width:1100px">
-      <div class="pagehead"><div><h1>Brokers</h1><div class="sub">Where your holdings come from. New App only reads holdings; it never places orders at any broker.</div></div>
+      <div class="pagehead"><div><h1>Brokers</h1><div class="sub">Where your holdings come from. Investor Buddy only reads holdings; it never places orders at any broker.</div></div>
         <div class="actions"><button class="btn secondary" onclick="App.syncNow()">↻ Sync all</button></div></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px">${db.connections.map(card).join('')}</div>
-      <div class="card" style="margin-top:8px;background:var(--surface-2)"><h3>Same stock at two brokers?</h3><p>New App keeps one thesis per stock and shows each broker’s lot under Position. Example: MSFT is held at both Vested and INDmoney.</p></div>
+      <div class="card" style="margin-top:8px;background:var(--surface-2)"><h3>Same stock at two brokers?</h3><p>Investor Buddy keeps one thesis per stock and shows each broker’s lot under Position. Example: MSFT is held at both Vested and INDmoney.</p></div>
     </div>`;
   };
 
@@ -751,7 +751,7 @@ const App = (() => {
       <div class="crumb"><a href="#/brokers">Brokers</a> / Connect ${B.name}</div>
       <div class="pagehead"><div><h1>Connect ${B.name}</h1><div class="sub">${B.method}</div></div></div>
       <div class="card">${connected ? `<div class="empty"><div class="big">✓</div>${B.name} is connected.<br><br><a href="#/brokers">Back to Brokers</a></div>` : `
-        <h3>What New App will be able to do</h3><ul class="clean">
+        <h3>What Investor Buddy will be able to do</h3><ul class="clean">
           <li><span>✓</span><span class="grow">Read your holdings (stock, quantity, average price)</span></li>
           ${b === 'zerodha' ? '<li><span>✓</span><span class="grow">Create and read price alerts in Kite for your price triggers</span></li>' : ''}
           <li><span>✕</span><span class="grow">Place, change or cancel orders</span></li>
@@ -819,7 +819,7 @@ const App = (() => {
     if (!ui.upload || ui.upload.broker !== b) ui.upload = { broker: b, step: 1 };
     const u = ui.upload;
     const head = `<div class="crumb"><a href="#/brokers">Brokers</a> / Upload ${B.name} holdings</div>
-      <div class="pagehead"><div><h1>Upload ${B.name} holdings</h1><div class="sub">${B.name} has no API. Upload a holdings file and New App will find what changed since your last upload${c.status !== 'disconnected' ? ` (${rel(c.last_synced_at)}, ${esc(c.last_file)})` : ''}.</div></div></div>
+      <div class="pagehead"><div><h1>Upload ${B.name} holdings</h1><div class="sub">${B.name} has no API. Upload a holdings file and Investor Buddy will find what changed since your last upload${c.status !== 'disconnected' ? ` (${rel(c.last_synced_at)}, ${esc(c.last_file)})` : ''}.</div></div></div>
       <div class="steps">${[1, 2].map((n) => `<div class="${u.step >= n ? 'on' : ''}"></div>`).join('')}</div>`;
     if (u.step === 1) {
       return `<div class="page" style="max-width:900px">${head}
@@ -835,7 +835,7 @@ const App = (() => {
             <button class="btn ghost small" onclick="App.useSampleFile()">Or use a sample Vested file</button></div>
           <div class="card" style="background:var(--surface-2)"><h3>What happens next</h3><ul class="clean">
             <li><span>1</span><span class="grow">You check the column mapping and a preview.</span></li>
-            <li><span>2</span><span class="grow">New App compares the file with your last upload: new stocks, added shares, sold shares.</span></li>
+            <li><span>2</span><span class="grow">Investor Buddy compares the file with your last upload: new stocks, added shares, sold shares.</span></li>
             <li><span>3</span><span class="grow">Each new buy or sell asks you why, the same as a Zerodha or INDmoney sync.</span></li>
             <li><span>⏰</span><span class="grow">We’ll remind you to upload again after ${c.stale_after_days} days.</span></li></ul></div>
         </div></div>`;
@@ -879,13 +879,13 @@ const App = (() => {
           <li><span class="grow">Events &amp; news<div class="meta">${db.integrations.data_feed.covers.join(' · ')}</div></span><span class="pill active">${db.integrations.data_feed.status}</span></li>
         </ul></div>
         <div class="card"><h3>Notifications</h3><ul class="clean">
-          <li><span class="grow">Triggers run by New App (email + browser)</span><input type="checkbox" checked></li>
+          <li><span class="grow">Triggers run by Investor Buddy (email + browser)</span><input type="checkbox" checked></li>
           <li><span class="grow">New trade found on sync or upload</span><input type="checkbox" checked></li>
           <li><span class="grow">Reminder when a Vested upload is due</span><input type="checkbox" checked></li>
           <li><span class="grow">Weekly “unreviewed” digest</span><input type="checkbox"></li>
           <li><span class="grow meta">Price alerts on Indian stocks are sent by Kite.</span></li>
         </ul></div>
-        <div class="card"><h3>What New App never does</h3><ul class="clean">
+        <div class="card"><h3>What Investor Buddy never does</h3><ul class="clean">
           <li><span>✕</span><span class="grow">Place, change or cancel orders at any broker</span></li>
           <li><span>✕</span><span class="grow">Recommend stocks or tell you to buy or sell</span></li>
           <li><span>✕</span><span class="grow">Show Kite’s market data (charts use a separately licensed feed)</span></li>
@@ -936,8 +936,8 @@ const App = (() => {
       html = `<h2>New trigger · ${m.sym}</h2>
         <label class="lbl">Type</label>${seg(Object.keys(TYPE_ICON).map((k) => [k, `${k === 'price' ? sym$ : TYPE_ICON[k]} ${TYPE_LABEL[k]}`]), m.type, 'App.ntType', true)}
         <div class="meta" style="margin:8px 2px">Runs on ${RUNS_ON[ro]}</div>${fields}
-        <div class="card" style="margin-top:16px;background:var(--surface-2)"><p style="margin:0">${ro === 'kite_alert' ? 'New App creates this as an alert in your Kite account. Kite watches the price and notifies you, even when New App is closed.'
-          : ro === 'price_watch' ? 'Kite alerts only cover Indian exchanges, so New App watches this price itself using the licensed feed and notifies you.' : 'New App runs this itself and notifies you.'} It only notifies you; it never places an order.</p></div>
+        <div class="card" style="margin-top:16px;background:var(--surface-2)"><p style="margin:0">${ro === 'kite_alert' ? 'Investor Buddy creates this as an alert in your Kite account. Kite watches the price and notifies you, even when Investor Buddy is closed.'
+          : ro === 'price_watch' ? 'Kite alerts only cover Indian exchanges, so Investor Buddy watches this price itself using the licensed feed and notifies you.' : 'Investor Buddy runs this itself and notifies you.'} It only notifies you; it never places an order.</p></div>
         <div class="row" style="justify-content:flex-end"><button class="btn secondary" onclick="App.closeModal()">Cancel</button><button class="btn primary" onclick="App.saveNewTrigger()">Create trigger</button></div>`;
     } else if (m.kind === 'revise') {
       const th = thesisBySym(m.sym);
@@ -1022,7 +1022,7 @@ const App = (() => {
     downloadTemplate() {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([TEMPLATE_CSV], { type: 'text/csv' }));
-      a.download = 'newapp_holdings_template.csv'; a.click();
+      a.download = 'investor_buddy_holdings_template.csv'; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     },
     pickFile(input) {
@@ -1091,7 +1091,7 @@ const App = (() => {
     skipCapture() {
       const se = db.sync_events.find((x) => x.id === (ui.capture || {}).seId);
       if (se && ['WATCH', 'THESIS'].includes(se.type)) { se.status = 'done'; return go(`#/stock/${se.symbol}`); }
-      toast('We’ll remind you next time you open New App'); go('#/home');
+      toast('We’ll remind you next time you open Investor Buddy'); go('#/home');
     },
     // start a thesis for a stock with no pending trade (watchlist, or an old holding)
     startThesis(sym) {
@@ -1119,12 +1119,12 @@ const App = (() => {
         if (x.type === 'event') trig.params = { event: 'results', expected_on: inDays(45) };
         if (x.type === 'time') trig.params = { review_on: inDays(180) };
         if (x.type === 'pct_move') trig.params = { direction: 'down', percent: p ? 20 : 10, reference: p ? 'average_price' : 'price_at_creation', level: +(ref * drop).toFixed(2) };
-        if (runs === 'kite_alert') trig.kite_alert_name = `NA·${tid}·${trig.id}`;
+        if (runs === 'kite_alert') trig.kite_alert_name = `IB·${tid}·${trig.id}`;
         db.triggers.push(trig);
       });
       se.status = 'done'; ui.capture = null; ui.stockTab = 'thesis';
       go(`#/stock/${se.symbol}`);
-      toast(`Thesis saved. ${instMarket(se.symbol) === 'IN' && live('zerodha') ? 'Price triggers created as Kite alerts.' : 'Price triggers are on New App’s price watch.'}`);
+      toast(`Thesis saved. ${instMarket(se.symbol) === 'IN' && live('zerodha') ? 'Price triggers created as Kite alerts.' : 'Price triggers are on Investor Buddy’s price watch.'}`);
     },
     // POST /theses/:id/notes + decision (added / trimmed / sold)
     saveTradeNote() {
@@ -1224,9 +1224,9 @@ const App = (() => {
     confirmTrigger(tid) {
       const t = db.triggers.find((x) => x.id === tid);
       t.status = 'active';
-      if (t.runs_on === 'kite_alert') t.kite_alert_name = `NA·${t.thesis_id}·${t.id}`;
+      if (t.runs_on === 'kite_alert') t.kite_alert_name = `IB·${t.thesis_id}·${t.id}`;
       render();
-      toast({ kite_alert: 'Created as an alert in your Kite account', price_watch: 'On New App’s price watch. You’ll be notified when it hits.' }[t.runs_on] || 'Trigger on. New App will notify you.');
+      toast({ kite_alert: 'Created as an alert in your Kite account', price_watch: 'On Investor Buddy’s price watch. You’ll be notified when it hits.' }[t.runs_on] || 'Trigger on. Investor Buddy will notify you.');
     },
     // DELETE /triggers/:id (also deletes the Kite alert if any)
     dismissTrigger(tid) {

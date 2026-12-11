@@ -1,4 +1,4 @@
-# New App — web UI mock
+# Investor Buddy — web UI mock
 
 Clickable desktop web mock of the v1 plan in `../from_antriksh.pdf`, extended to three brokers and US stocks.
 No build step: open `index.html` in a browser. Actions change in-memory data; **Reset mock data** (sidebar) restores it.
@@ -13,12 +13,12 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
    | Broker | How holdings get in | Markets | Price triggers |
    |---|---|---|---|
    | Zerodha | Kite Connect API (OAuth; session ends 6 AM) | NSE, BSE | Kite alerts (Alerts API) |
-   | INDmoney | INDmoney API (read-only consent) | US | New App price watch |
-   | Vested | **Manual CSV upload**, diffed against the last upload | US | New App price watch |
+   | INDmoney | INDmoney API (read-only consent) | US | Investor Buddy price watch |
+   | Vested | **Manual CSV upload**, diffed against the last upload | US | Investor Buddy price watch |
 
 3. **US stocks have every feature:** thesis, notes, AI triggers, briefs, review. Kite alerts only cover Indian
-   exchanges, so US price triggers run on a **New App price watch** (backend polls the licensed feed).
-4. **Own sign-in.** A Vested-only user has no Zerodha login, so New App has its own sign-in (Google/email) and
+   exchanges, so US price triggers run on a **Investor Buddy price watch** (backend polls the licensed feed).
+4. **Own sign-in.** A Vested-only user has no Zerodha login, so Investor Buddy has its own sign-in (Google/email) and
    brokers are connected afterwards.
 5. **One thesis per stock across brokers.** A stock held at two brokers (MSFT: Vested + INDmoney) has one thesis;
    Position shows each broker's lot and a weighted average.
@@ -61,20 +61,20 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 
 | Data | Endpoint | Source |
 |---|---|---|
-| `user` | `GET /me`, `POST /auth/google`, `POST /auth/email` | New App |
+| `user` | `GET /me`, `POST /auth/google`, `POST /auth/email` | Investor Buddy |
 | `connections` | `GET /connections`, `POST /connections/:broker/callback`, `POST /connections/:broker/sync`, `DELETE /connections/:broker` | Zerodha / INDmoney APIs |
 | uploads | `POST /uploads/:broker/preview` (returns mapping + diff), `POST /uploads/:broker/commit` | Vested CSV |
 | `holdings` | `GET /holdings` — one row per broker lot (`broker`, `currency`, `exchange`) | Brokers |
-| positions | `GET /positions` — lots grouped per stock, weighted average | New App |
+| positions | `GET /positions` — lots grouped per stock, weighted average | Investor Buddy |
 | `prices`, `quotes` | `GET /prices/:symbol`, `GET /quotes?symbols=` | Licensed market-data feed |
 | `fx` | `GET /fx` → `{ USDINR }` | Licensed feed |
-| `sync_events` | `POST /sync`, `GET /sync/events?status=pending` (`source: api | upload`) | New App |
-| `theses`, `decisions` | as before; decisions add `added`, `trimmed`, `sold` | New App |
-| `notes` | `GET /notes?symbol=`, `POST /notes { symbol, kind, stance, body, url?, anchor? }` — thesis_id optional | New App |
-| `dashboard` | `GET /dashboard`, `PUT /dashboard { hidden: [symbol], watchlist: [{ symbol, added_at }] }` | New App |
+| `sync_events` | `POST /sync`, `GET /sync/events?status=pending` (`source: api | upload`) | Investor Buddy |
+| `theses`, `decisions` | as before; decisions add `added`, `trimmed`, `sold` | Investor Buddy |
+| `notes` | `GET /notes?symbol=`, `POST /notes { symbol, kind, stance, body, url?, anchor? }` — thesis_id optional | Investor Buddy |
+| `dashboard` | `GET /dashboard`, `PUT /dashboard { hidden: [symbol], watchlist: [{ symbol, added_at }] }` | Investor Buddy |
 | `instruments` | `GET /instruments?q=` (Add stock search) | Licensed feed |
-| `triggers` | as before; `runs_on`: `kite_alert` (NSE/BSE + Zerodha connected), `price_watch` (everything else), `scheduler`, `event_feed` | Kite / New App |
-| `trigger_events`, `briefs` | as before | New App |
+| `triggers` | as before; `runs_on`: `kite_alert` (NSE/BSE + Zerodha connected), `price_watch` (everything else), `scheduler`, `event_feed` | Kite / Investor Buddy |
+| `trigger_events`, `briefs` | as before | Investor Buddy |
 
 Not verified: what INDmoney's API actually exposes for US holdings and what Vested's export columns are called. The mock assumes read-only US holdings via API and handles any CSV with the three columns.
 

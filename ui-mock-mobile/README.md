@@ -1,4 +1,4 @@
-# New App — UI mock (v1 on Zerodha)
+# Investor Buddy — UI mock (v1 on Zerodha)
 
 Clickable mobile mock of the v1 plan in `../from_antriksh.pdf`. No build step: open `index.html` in a browser.
 Actions (confirm a trigger, record a decision, add a note…) change in-memory data; **Reset mock data** restores it.
@@ -25,20 +25,20 @@ Actions (confirm a trigger, record a decision, add a note…) change in-memory d
 
 | Data | Endpoint | Owner |
 |---|---|---|
-| `user` | `GET /me` | Kite session + New App |
+| `user` | `GET /me` | Kite session + Investor Buddy |
 | `holdings` | `GET /holdings` (synced from Kite `/portfolio/holdings`) | Kite |
-| `sync_events` | `POST /sync`, `GET /sync/events?status=pending` | New App |
-| `theses` | `GET/POST /theses`, `POST /theses/draft` (AI), `PATCH /theses/:id` | New App |
-| `notes` | `GET/POST /theses/:id/notes` (returns optional AI trigger proposal) | New App |
+| `sync_events` | `POST /sync`, `GET /sync/events?status=pending` | Investor Buddy |
+| `theses` | `GET/POST /theses`, `POST /theses/draft` (AI), `PATCH /theses/:id` | Investor Buddy |
+| `notes` | `GET/POST /theses/:id/notes` (returns optional AI trigger proposal) | Investor Buddy |
 | `triggers` | `GET/POST /triggers`, `POST /triggers/:id/confirm`, `DELETE /triggers/:id` | price types → Kite Alerts API; time → scheduler; event → licensed feed |
-| `trigger_events` | `GET /inbox`, `POST /trigger-events/:id/decision` | New App |
-| `briefs` | `POST /theses/:id/briefs` (AI) | New App |
-| `decisions` | `GET /theses/:id/decisions` | New App |
+| `trigger_events` | `GET /inbox`, `POST /trigger-events/:id/decision` | Investor Buddy |
+| `briefs` | `POST /theses/:id/briefs` (AI) | Investor Buddy |
+| `decisions` | `GET /theses/:id/decisions` | Investor Buddy |
 
 Rules shown in the UI:
 - No Kite market data (live prices, charts) is shown. Only the user's own holdings (quantity, average price), and "Open in Kite" for everything else.
 - Triggers only notify. Nothing places orders, and the app gives no recommendations.
 - AI-proposed triggers stay `proposed` until the user confirms them.
-- Price, % move and target triggers are created as Kite alerts named `NA·<thesis_id>·<trigger_id>`, so alert history can be matched back to a thesis.
+- Price, % move and target triggers are created as Kite alerts named `IB·<thesis_id>·<trigger_id>`, so alert history can be matched back to a thesis.
 
 News headlines in the briefs are marked `[Sample]` and are not real.

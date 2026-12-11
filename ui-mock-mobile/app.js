@@ -1,4 +1,4 @@
-// New App — clickable UI mock. Plain JS, hash routing, in-memory state.
+// Investor Buddy — clickable UI mock. Plain JS, hash routing, in-memory state.
 // Every mutation below is annotated with the backend call it stands in for.
 
 const App = (() => {
@@ -36,7 +36,7 @@ const App = (() => {
   const TYPE_LABEL = { price: 'Price level', pct_move: '% move', target: 'Target', time: 'Review date', event: 'Event' };
   const RUNS_ON = {
     kite_alert: '<span class="pill kite">Kite alert</span>',
-    scheduler: '<span class="pill app">New App scheduler</span>',
+    scheduler: '<span class="pill app">Investor Buddy scheduler</span>',
     event_feed: '<span class="pill app">Event feed</span>',
   };
   const KIND_ICON = { text: '✎', link: '🔗', screenshot: '🖼', voice: '🎙' };
@@ -98,9 +98,9 @@ const App = (() => {
   screens.login = () => `
     <div class="login">
       <div>
-        <div class="logo">N</div>
+        <div class="logo">IB</div>
         <h1>Remember why you bought.</h1>
-        <p>New App keeps the reason behind every stock you own, and tells you when that reason breaks.</p>
+        <p>Investor Buddy keeps the reason behind every stock you own, and tells you when that reason breaks.</p>
         <div class="feat">
           <div><span>✎</span><span>Write the why when you buy</span></div>
           <div><span>⚑</span><span>Triggers built from your own words</span></div>
@@ -109,7 +109,7 @@ const App = (() => {
       </div>
       <div>
         <button class="btn kite block" onclick="App.login()">Sign in with Zerodha Kite</button>
-        <div class="notice">New App reads your holdings and creates alerts through Kite Connect. It never places orders and never recommends stocks.</div>
+        <div class="notice">Investor Buddy reads your holdings and creates alerts through Kite Connect. It never places orders and never recommends stocks.</div>
       </div>
     </div>`;
 
@@ -313,8 +313,8 @@ const App = (() => {
       <div class="meta" style="margin:6px 2px">${TYPE_LABEL[t.type]} · runs on ${RUNS_ON[runsOnFor(t.type)]}</div>
       ${fields}
       <div class="card" style="margin-top:18px"><p style="margin:0">${runsOnFor(t.type) === 'kite_alert'
-        ? 'New App creates this as an alert in your Kite account. Kite watches the price and notifies you, even when New App is closed.'
-        : 'New App runs this itself and sends a push notification.'} It only notifies you; it never places an order.</p></div>
+        ? 'Investor Buddy creates this as an alert in your Kite account. Kite watches the price and notifies you, even when Investor Buddy is closed.'
+        : 'Investor Buddy runs this itself and sends a push notification.'} It only notifies you; it never places an order.</p></div>
       <button class="btn primary block" style="margin-top:8px" onclick="App.saveNewTrigger()">Create trigger</button>
     </div>`;
   };
@@ -343,7 +343,7 @@ const App = (() => {
     const f = ui.triggerFilter;
     const list = db.triggers.filter((t) => t.status === f);
     const count = (s) => db.triggers.filter((t) => t.status === s).length;
-    return topbar('Triggers', { sub: 'Price triggers live in Kite. Time and event triggers run in New App.' }) + `<div class="pad">
+    return topbar('Triggers', { sub: 'Price triggers live in Kite. Time and event triggers run in Investor Buddy.' }) + `<div class="pad">
       <div class="seg" style="margin-bottom:14px">${[['proposed', 'Proposed'], ['active', 'Active'], ['fired', 'Fired']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" onclick="App.filterTriggers('${k}')">${l} (${count(k)})</button>`).join('')}</div>
       ${f === 'proposed' && list.length ? '<div class="meta" style="margin:0 4px 10px">AI proposed these from your notes. Nothing is set until you confirm.</div>' : ''}
       ${list.length ? list.map((t) => triggerRow(t, { showSymbol: true })).join('') : `<div class="empty"><div class="big">⚑</div>No ${f} triggers.</div>`}
@@ -400,7 +400,7 @@ const App = (() => {
         ${Object.entries(DECISION_LABEL).map(([k, l]) => `<button class="btn ${r.decision === k ? 'primary' : 'secondary'}" onclick="App.pickDecision('${eid}','${k}')">${l}</button>`).join('')}
       </div>
       ${r.decision === 'snooze' ? `<label class="lbl">Ask me again in</label><div class="seg">${[7, 30, 90].map((d) => `<button class="${r.snooze === d ? 'on' : ''}" onclick="App.pickSnooze('${eid}',${d})">${d === 7 ? '1 week' : d === 30 ? '1 month' : '3 months'}</button>`).join('')}</div>` : ''}
-      ${r.decision === 'plan_to_sell' ? `<div class="card" style="margin-top:10px"><p style="margin:0">New App never sells for you. When you’re ready, sell in Kite. The next sync will find the sale and ask you why.</p>
+      ${r.decision === 'plan_to_sell' ? `<div class="card" style="margin-top:10px"><p style="margin:0">Investor Buddy never sells for you. When you’re ready, sell in Kite. The next sync will find the sale and ask you why.</p>
         <button class="btn kite small" style="margin-top:10px" onclick="App.openKite('${e.symbol}')">Open ${e.symbol} in Kite ↗</button></div>` : ''}
       ${r.decision === 'revise' ? `<div class="meta" style="margin:10px 4px">You’ll edit the thesis after recording this.</div>` : ''}
       <label class="lbl">Why? (optional)</label>
@@ -439,7 +439,7 @@ const App = (() => {
         <li><span class="grow meta">Price alerts are sent by the Kite app.</span></li>
       </ul></div>
 
-      <div class="section-title">What New App never does</div>
+      <div class="section-title">What Investor Buddy never does</div>
       <div class="card"><ul class="clean">
         <li><span>✕</span><span class="grow">Place, change or cancel orders</span></li>
         <li><span>✕</span><span class="grow">Recommend stocks or tell you to buy or sell</span></li>
@@ -512,7 +512,7 @@ const App = (() => {
     editDraft(k, v) { ui.capture.draft[k] = ['assumptions', 'change_my_mind'].includes(k) ? v.split('\n').filter((x) => x.trim()) : v; },
     captureStep(n) { ui.capture.step = n; render(); },
     toggleProposal(i) { ui.capture.proposals[i].on = !ui.capture.proposals[i].on; },
-    skipCapture() { toast('We’ll remind you next time you open New App'); go('#/home'); },
+    skipCapture() { toast('We’ll remind you next time you open Investor Buddy'); go('#/home'); },
     // POST /theses + POST /triggers (Kite alerts created for price types)
     saveCapture() {
       const c = ui.capture;
@@ -527,7 +527,7 @@ const App = (() => {
         if (p.type === 'event') trig.params = { event: 'results', expected_on: inDays(45) };
         if (p.type === 'time') trig.params = { review_on: inDays(180) };
         if (p.type === 'pct_move') trig.params = { direction: 'down', percent: 20, level: +(h.average_price * 0.8).toFixed(1) };
-        if (runs === 'kite_alert') trig.kite_alert_name = `NA·${tid}·${trig.id}`;
+        if (runs === 'kite_alert') trig.kite_alert_name = `IB·${tid}·${trig.id}`;
         db.triggers.push(trig);
       });
       se.status = 'done';
@@ -565,9 +565,9 @@ const App = (() => {
     confirmTrigger(tid) {
       const t = db.triggers.find((x) => x.id === tid);
       t.status = 'active';
-      if (t.runs_on === 'kite_alert') t.kite_alert_name = `NA·${t.thesis_id}·${t.id}`;
+      if (t.runs_on === 'kite_alert') t.kite_alert_name = `IB·${t.thesis_id}·${t.id}`;
       render();
-      toast(t.runs_on === 'kite_alert' ? 'Created as an alert in your Kite account' : 'Trigger on. New App will notify you.');
+      toast(t.runs_on === 'kite_alert' ? 'Created as an alert in your Kite account' : 'Trigger on. Investor Buddy will notify you.');
     },
     // DELETE /triggers/:id  (also deletes the Kite alert if any)
     dismissTrigger(tid) {

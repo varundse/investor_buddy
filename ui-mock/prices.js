@@ -1,7 +1,7 @@
 // Mock daily price history for the dashboard charts.
 //
 // SOURCE: a licensed market-data feed (vendor TBD), NOT Kite. Kite Connect market
-// data can't be redisplayed on another platform, so charts in New App must come
+// data can't be redisplayed on another platform, so charts in Investor Buddy must come
 // from a separately licensed feed. Shape stands in for:
 //   GET /prices/:symbol?from=YYYY-MM-DD   -> { symbol, source, candles: [{ date, close }] }
 //   GET /quotes?symbols=A,B               -> { [symbol]: { ltp, prev_close, as_of } }
