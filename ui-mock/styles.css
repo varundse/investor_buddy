@@ -79,8 +79,10 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 .banner b { display: block; font-size: 15px; }
 .banner span { font-size: 13px; opacity: .92; }
 
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 20px; }
-@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.kpi.tap { cursor: pointer; }
+.kpi.fired { background: var(--amber-soft); border-color: #f3dcae; }
+.kpi.fired .sub { color: #5e3a00; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .kpi .lbl { font-size: 12px; color: var(--ink-3); }
 .kpi .val { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -155,7 +157,8 @@ ul.clean li .grow { line-height: 1.45; }
 .notice { font-size: 12px; color: var(--ink-3); line-height: 1.45; margin-top: 10px; }
 
 /* ---------- dashboard grid ---------- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
 .stock-card { padding: 14px 16px 12px; margin: 0; display: flex; flex-direction: column; }
 .stock-card .head { display: flex; align-items: center; gap: 8px; }
 .stock-card .sym { font-weight: 700; font-size: 16px; }
@@ -274,3 +277,25 @@ ul.clean li > span.meta:last-child { text-align: right; max-width: 65%; }
 .bubble.below .bubble-tail i:nth-child(1) { width: 12px; height: 12px; left: 3px; top: 6px; }
 .bubble.below .bubble-tail i:nth-child(2) { width: 7px; height: 7px; left: 6px; top: -5px; }
 .legend .hint { margin-left: auto; color: var(--brand); font-weight: 600; }
+
+/* ---------- notes tab ---------- */
+.notes-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.notes-side { padding: 6px; position: sticky; top: 20px; }
+.ns-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.ns-row:hover { background: var(--surface-2); }
+.ns-row.on { background: var(--brand-soft); }
+.ns-row.on b { color: var(--brand); }
+.ns-count { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.notes-group { margin-bottom: 26px; }
+.ng-head { margin: 0 2px 10px; }
+.ng-sym { font-weight: 700; font-size: 16px; color: var(--ink); text-decoration: none; margin-right: 6px; }
+.ng-sym:hover { color: var(--brand); }
+@media (max-width: 900px) { .notes-layout { grid-template-columns: 1fr; } .notes-side { position: static; } }
+
+/* ---------- trade tags on notes ---------- */
+.trade-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.trade-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 9px; border-radius: 6px; border: 1px solid; font-variant-numeric: tabular-nums; }
+.trade-tag b { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.trade-tag.buy { background: #eaf2fe; border-color: #c9dcfb; color: #1f4fa8; }
+.trade-tag.sell { background: #fdf0e7; border-color: #f5d3bb; color: #9a4a12; }
+.trade-tag .tt-broker { color: var(--ink-3); }

@@ -37,12 +37,13 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 | Screen | Route |
 |---|---|
 | Sign in (Google / email) | `#/login` |
-| Dashboard: KPIs (INR, India/US split), banners (new trades, fired triggers, Vested upload due), filters (attention, market, broker), chart grid / table | `#/home` |
+| **Hub**: Invested, Current value, Triggers fired; filters (attention, market, broker); two-column chart grid / table | `#/home` |
 | Capture the why: new buy (3 steps), added shares, or sold (closes the thesis if fully sold) | `#/capture/:syncEventId` |
 | Stock record: chart, Thesis / Notes / Triggers / History, per-broker position, "Open in <broker>" | `#/stock/:symbol` |
+| **Notes**: every note per stock, newest first; stock list ordered by latest note; search; quick add | `#/notes`, `#/notes/:symbol` |
 | What-changed brief | `#/brief/:symbol` |
 | Triggers table | `#/triggers` |
-| Inbox and review | `#/inbox`, `#/review/:eventId` |
+| **Inbox**: new trades waiting for a "why", Vested upload reminder, fired triggers; review | `#/inbox`, `#/review/:eventId` |
 | **Brokers**: status, sync, upload, connect, disconnect | `#/brokers` |
 | **Connect** an API broker | `#/connect/zerodha`, `#/connect/indmoney` |
 | **Vested upload**: template download, CSV pick (parsed in the browser), column mapping, diff, import | `#/upload/vested` |
@@ -71,6 +72,7 @@ The earlier mobile mock is kept in `../ui-mock-mobile/`.
 | `sync_events` | `POST /sync`, `GET /sync/events?status=pending` (`source: api | upload`) | Investor Buddy |
 | `theses`, `decisions` | as before; decisions add `added`, `trimmed`, `sold` | Investor Buddy |
 | `notes` | `GET /notes?symbol=`, `POST /notes { symbol, kind, stance, body, url?, anchor? }` — thesis_id optional | Investor Buddy |
+| `trades` | `GET /trades?symbol=` — executed buys/sells (broker APIs; Vested inferred from upload diffs, sells priced from the feed). Notes show a **Bought/Sold** tag (total qty, weighted avg price, broker) when the same stock traded on the day the note was written | Brokers |
 | `dashboard` | `GET /dashboard`, `PUT /dashboard { hidden: [symbol], watchlist: [{ symbol, added_at }] }` | Investor Buddy |
 | `instruments` | `GET /instruments?q=` (Add stock search) | Licensed feed |
 | `triggers` | as before; `runs_on`: `kite_alert` (NSE/BSE + Zerodha connected), `price_watch` (everything else), `scheduler`, `event_feed` | Kite / Investor Buddy |
