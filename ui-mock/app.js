@@ -307,7 +307,7 @@ const App = (() => {
     const item = (key, ic, label, badge) => `<a href="#/${key}" class="${active === key ? 'on' : ''}"><span class="ic">${ic}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
     return `<aside class="side">
       <div class="brandmark"><div class="logo">IB</div>Investor Buddy</div>
-      <nav>${item('home', '▦', 'Dashboard')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
+      <nav>${item('home', '▦', 'Hub')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
       <div class="foot">
         <div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>
         ${db.connections.map((c) => `<div>${connLine(c)}</div>`).join('')}
@@ -376,24 +376,16 @@ const App = (() => {
       const th = thesisBySym(p.symbol);
       const open = th && th.status !== 'closed' ? th : null;
       const q = quote(p.symbol);
-      const se = sync.find((s) => s.symbol === p.symbol);
-      const nx = open && nextTrigger(open.id);
       const hidden = isHidden(p.symbol);
-      const nNotes = notesFor(p.symbol).length;
-      const cta = p.held ? (se ? `App.go('#/capture/${se.id}')` : `App.startThesis('${p.symbol}')`) : `App.startThesis('${p.symbol}')`;
       return `<div class="card tap stock-card" onclick="App.openStock('${p.symbol}')">
-        ${hidden ? `<button class="card-x show" title="Show on dashboard" onclick="event.stopPropagation();App.unhide('${p.symbol}')">↺ Show</button>`
-          : `<button class="card-x" title="Remove from dashboard" aria-label="Remove ${p.symbol} from dashboard" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}
+        ${hidden ? `<button class="card-x show" title="Show on Hub" onclick="event.stopPropagation();App.unhide('${p.symbol}')">↺ Show</button>`
+          : `<button class="card-x" title="Remove from Hub" aria-label="Remove ${p.symbol} from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}
         <div class="head"><span class="sym">${p.symbol}</span><span class="meta">${p.exchange}${p.held ? ` · ${p.quantity} sh` : ''}</span><span class="grow"></span>
           ${!p.held ? '<span class="pill app">Watching</span>' : ''}
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
         ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} today</span><span class="grow"></span>
           ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : '<div class="px meta">No quote</div>'}
-        ${chart(p.symbol, { range: ui.range, w: 340, h: 150 })}
-        ${open ? `<div class="thesis">${esc(open.summary)}</div>`
-          : `<div class="thesis"><button class="btn small primary" onclick="event.stopPropagation();${cta}">✎ ${p.held ? 'Write why you bought' : 'Write why you’re watching'}</button></div>`}
-        <div class="foot meta"><span title="${nx ? `Next trigger: ${esc(nx.t.label)} ${rel(nx.at)}` : ''}">⚑ ${open ? triggersOf(open.id).filter((t) => t.status === 'active').length : 0} triggers · 💭 ${nNotes} note${nNotes === 1 ? '' : 's'}${nx ? ` · next ${rel(nx.at)}` : ''}</span>
-          <button class="btn ghost small note-btn" onclick="event.stopPropagation();App.openNote('${p.symbol}')">+ Note</button></div>
+        ${chart(p.symbol, { range: ui.range, w: 560, h: 220 })}
       </div>`;
     };
 
@@ -403,26 +395,24 @@ const App = (() => {
         <td>${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : '<span class="pill proposed">No thesis</span>'}</td>
         <td class="r">${p.held ? p.quantity : '—'}</td><td class="r">${p.held ? money(p.average_price, p.currency) : '—'}</td><td class="r">${q ? money(q.ltp, p.currency) : '—'}</td><td class="r ${q ? cls(q.day) : ''}">${q ? `${arrow(q.day)} ${pct(q.dayPct)}` : '—'}</td>
         <td class="r ${q && p.held ? cls(q.pnl) : ''}">${q && p.held ? `${signed(q.pnl, p.currency)} (${pct(q.pnlPct)})` : '—'}</td><td class="r">${q && p.held ? inr0(toINR(q.value, p.currency)) : '—'}</td><td class="meta">${nx ? `${esc(nx.t.label)} ${rel(nx.at)}` : '—'}</td>
-        <td class="r"><button class="btn ghost small" onclick="event.stopPropagation();App.openNote('${p.symbol}')">+ Note</button>${isHidden(p.symbol) ? `<button class="btn ghost small" onclick="event.stopPropagation();App.unhide('${p.symbol}')">Show</button>` : `<button class="btn ghost small" title="Remove from dashboard" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}</td></tr>`; }).join('')}
+        <td class="r"><button class="btn ghost small" onclick="event.stopPropagation();App.openNote('${p.symbol}')">+ Note</button>${isHidden(p.symbol) ? `<button class="btn ghost small" onclick="event.stopPropagation();App.unhide('${p.symbol}')">Show</button>` : `<button class="btn ghost small" title="Remove from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}</td></tr>`; }).join('')}
       </tbody></table>`;
 
     const brokerOpts = [['all', 'All brokers'], ...db.connections.filter((c) => c.status !== 'disconnected').map((c) => [c.broker, BROKERS[c.broker].name])];
     return `<div class="page">
-      <div class="pagehead"><div><h1>Dashboard</h1><div class="sub">${db.connections.filter((c) => c.status !== 'disconnected').map((c) => connLine(c).replace(/<[^>]+>⚠<\/span>/, '')).join(' · ')} · Prices from a licensed feed, 15 min delayed</div></div>
+      <div class="pagehead"><div><h1>Hub</h1><div class="sub">${db.connections.filter((c) => c.status !== 'disconnected').map((c) => connLine(c).replace(/<[^>]+>⚠<\/span>/, '')).join(' · ')} · Prices from a licensed feed, 15 min delayed</div></div>
         <div class="actions"><button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button><button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
 
-      ${sync.length || inbox.length || stale.length ? `<div class="banners">
+      ${sync.length || stale.length ? `<div class="banners">
         ${sync.map((s) => `<div class="banner brand" onclick="App.go('#/capture/${s.id}')"><div class="ic">✎</div><div class="grow"><b>${s.type === 'BUY' ? ((thesisBySym(s.symbol) || {}).status && thesisBySym(s.symbol).status !== 'closed' ? 'Added' : 'New buy') : 'Sold'} on ${BROKERS[s.broker].name}: ${s.symbol}</b><span>${s.quantity} shares${s.price ? ` at ${money(s.price, s.currency)}` : ''}. Why did you ${s.type === 'BUY' ? 'buy' : 'sell'}?</span></div><div>›</div></div>`).join('')}
-        ${inbox.length ? `<div class="banner amber" onclick="App.go('#/inbox')"><div class="ic">⚑</div><div class="grow"><b>${inbox.length} trigger${inbox.length > 1 ? 's' : ''} fired</b><span>${inbox.map((e) => e.symbol).join(', ')}: review against your thesis</span></div><div>›</div></div>` : ''}
         ${stale.map((c) => `<div class="banner amber" onclick="App.go('#/upload/${c.broker}')"><div class="ic">⤒</div><div class="grow"><b>${BROKERS[c.broker].name} holdings are ${daysSince(c.last_synced_at)} days old</b><span>Upload your latest holdings so Investor Buddy can spot new buys and sells.</span></div><div>›</div></div>`).join('')}
       </div>` : ''}
 
       <div class="kpis">
-        <div class="kpi"><div class="lbl">Current value</div><div class="val">${inr0(value)}</div><div class="sub">India ${inr0(value - usValue)} · US ${money0(usUSD, 'USD')}</div></div>
-        <div class="kpi"><div class="lbl">Unrealised P&amp;L</div><div class="val ${cls(pnl)}">${signed(pnl)}</div><div class="sub ${cls(pnl)}">${arrow(pnl)} ${pct((pnl / invested) * 100)} on ${inr0(invested)}</div></div>
-        <div class="kpi"><div class="lbl">Today</div><div class="val ${cls(day)}">${signed(day)}</div><div class="sub ${cls(day)}">${arrow(day)} ${pct((day / prev) * 100)}</div></div>
-        <div class="kpi"><div class="lbl">Active triggers</div><div class="val">${active}</div><div class="sub">${proposed} proposed by AI</div></div>
-        <div class="kpi"><div class="lbl">Need attention</div><div class="val">${attention.length}</div><div class="sub">${inbox.length} fired · ${all.filter((p) => !p.thesis_id).length} without thesis</div></div>
+        <div class="kpi"><div class="lbl">Invested</div><div class="val">${inr0(invested)}</div></div>
+        <div class="kpi"><div class="lbl">Current value</div><div class="val">${inr0(value)}</div></div>
+        <div class="kpi ${inbox.length ? 'tap fired' : ''}" ${inbox.length ? `onclick="App.go('#/inbox')"` : ''}><div class="lbl">Triggers fired</div><div class="val">${inbox.length}</div>
+          <div class="sub">${inbox.length ? `${inbox.map((e) => e.symbol).join(', ')} · review ›` : 'Nothing to review'}</div></div>
       </div>
       <div class="meta" style="margin:-10px 2px 16px">Totals in INR. US holdings converted at ${inr(db.fx.USDINR)} per $ (licensed FX feed, ${rel(db.fx.as_of)}).</div>
 
@@ -434,8 +424,8 @@ const App = (() => {
         ${ui.view === 'grid' ? seg(Object.keys(RANGE_N).map((k) => [k, k]), ui.range, 'App.setRange') : ''}
         ${seg([['grid', '▦ Charts'], ['table', '☰ Table']], ui.view, 'App.setView')}
       </div>
-      ${ui.filter === 'hidden' ? '<div class="meta" style="margin:0 2px 10px">Hidden stocks are still synced from your broker and still count in the totals above. They just don’t get a card.</div>' : ''}
-      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? '<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your dashboard<div class="meta">Search India and US stocks. You don’t need to own it.</div></button>' : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}
+      ${ui.filter === 'hidden' ? '<div class="meta" style="margin:0 2px 10px">Hidden stocks are still synced from your broker and still count in the totals above. They just don’t get a card on the Hub.</div>' : ''}
+      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? '<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">Search India and US stocks. You don’t need to own it.</div></button>' : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}
     </div>`;
   };
 
@@ -452,7 +442,7 @@ const App = (() => {
 
   screens.capture = (seId) => {
     const se = db.sync_events.find((s) => s.id === seId);
-    if (!se || se.status !== 'pending') return `<div class="page narrow"><div class="empty"><div class="big">✓</div>No pending trades to explain.<br><br><a href="#/home">Back to dashboard</a></div></div>`;
+    if (!se || se.status !== 'pending') return `<div class="page narrow"><div class="empty"><div class="big">✓</div>No pending trades to explain.<br><br><a href="#/home">Back to Hub</a></div></div>`;
     const th = thesisBySym(se.symbol);
     const open = th && th.status !== 'closed';
     if (se.type === 'SELL' && !open) return `<div class="page narrow"><div class="card"><div class="empty"><div class="big">✓</div>You sold ${se.symbol} on ${BROKERS[se.broker].name}. There was no thesis for it, so there’s nothing to update.<br><br><button class="btn primary" onclick="App.dismissSync('${se.id}')">OK</button></div></div></div>`;
@@ -463,7 +453,7 @@ const App = (() => {
     const c = ui.capture;
     const ccy = se.currency;
     const verb = watch ? 'You’re watching' : se.type === 'THESIS' ? 'Why you own' : { new: 'You bought', add: 'You added', sell: 'You sold' }[mode];
-    const head = `<div class="crumb"><a href="#/home">Dashboard</a> / ${manual ? `<a href="#/stock/${se.symbol}">${se.symbol}</a> / Write a thesis` : 'Capture the why'}</div>
+    const head = `<div class="crumb"><a href="#/home">Hub</a> / ${manual ? `<a href="#/stock/${se.symbol}">${se.symbol}</a> / Write a thesis` : 'Capture the why'}</div>
       <div class="pagehead"><div><div class="row"><h1>${verb} ${se.symbol}</h1>${se.broker ? brokerPill(se.broker) : '<span class="pill app">Not held</span>'}</div><div class="sub">${watch ? `${esc(inst(se.symbol).name)} · ${se.exchange}. Write why before you buy; it becomes your thesis if you do.` : se.type === 'THESIS' ? `You hold ${se.quantity} shares at ${money(se.price, ccy)} average. Write down why.`
         : `${se.quantity} shares${se.price ? ` at ${money(se.price, ccy)}` : ''} · found in ${se.source === 'upload' ? `your ${BROKERS[se.broker].name} upload` : `today’s ${BROKERS[se.broker].name} sync`}`}</div></div></div>
       ${mode === 'new' ? `<div class="steps">${[1, 2, 3].map((n) => `<div class="${c.step >= n ? 'on' : ''}"></div>`).join('')}</div>` : ''}`;
@@ -564,11 +554,11 @@ const App = (() => {
     const onDash = (p && !isHidden(sym)) || isWatched(sym);
 
     return `<div class="page">
-      <div class="crumb"><a href="#/home">Dashboard</a> / ${sym}</div>
+      <div class="crumb"><a href="#/home">Hub</a> / ${sym}</div>
       <div class="pagehead"><div><div class="row"><h1>${sym}</h1>${th ? `<span class="pill ${th.status}">${STATUS_LABEL[th.status]}</span>` : ''}${!p ? '<span class="pill app">Watching</span>' : ''}</div>
         <div class="sub">${esc(i.name)} · ${i.exchange}${th ? ` · ${esc(th.summary)}` : ''}</div></div>
         <div class="actions">${th ? `<button class="btn secondary" onclick="App.go('#/brief/${sym}')">What changed? ✦</button><button class="btn secondary" onclick="App.openNewTrigger('${sym}')">+ Trigger</button>` : ''}
-          ${onDash ? `<button class="btn ghost" onclick="App.removeFromDashboard('${sym}')">Remove from dashboard</button>` : `<button class="btn secondary" onclick="App.addToDashboard('${sym}')">＋ Add to dashboard</button>`}
+          ${onDash ? `<button class="btn ghost" onclick="App.removeFromDashboard('${sym}')">Remove from Hub</button>` : `<button class="btn secondary" onclick="App.addToDashboard('${sym}')">＋ Add to Hub</button>`}
           ${brokerButtons(sym)}</div></div>
       ${open.map((e) => `<div class="banner amber" onclick="App.go('#/review/${e.id}')" style="margin-bottom:14px"><div class="ic">⚑</div><div class="grow"><b>Trigger fired ${rel(e.fired_at)}</b><span>${esc(e.fired_detail)} Review it against your thesis.</span></div><div>›</div></div>`).join('')}
       <div class="card">
@@ -609,7 +599,7 @@ const App = (() => {
     else if (!b) main = `<div class="card"><div class="empty"><div class="big">✦</div>Get a short brief on what changed since you wrote your thesis.<br><br><button class="btn primary" onclick="App.generateBrief('${sym}')">Generate brief</button></div></div>`;
     else main = briefBlock(b) + `<button class="btn secondary" onclick="App.generateBrief('${sym}')">Refresh</button>`;
     return `<div class="page">
-      <div class="crumb"><a href="#/home">Dashboard</a> / <a href="#/stock/${sym}">${sym}</a> / What changed</div>
+      <div class="crumb"><a href="#/home">Hub</a> / <a href="#/stock/${sym}">${sym}</a> / What changed</div>
       <div class="pagehead"><div><h1>${sym}: what changed</h1><div class="sub">Checked against your thesis</div></div></div>
       <div class="cols"><div>${main}</div>
         <div class="sticky"><div class="card"><h3>Your thesis</h3><p style="color:var(--ink)">${esc(th.summary)}</p>
@@ -947,7 +937,7 @@ const App = (() => {
         <label class="lbl">What would change my mind</label><textarea id="rv-cm">${esc(th.change_my_mind.join('\n'))}</textarea>
         <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn secondary" onclick="App.closeModal()">Cancel</button><button class="btn primary" onclick="App.saveRevision('${m.sym}')">Save revision</button></div>`;
     } else if (m.kind === 'addstock') {
-      html = `<h2>Add a stock to your dashboard</h2><div class="meta">Stocks you hold are added automatically. Add any other stock to watch it, take notes and write a thesis before you buy.</div>
+      html = `<h2>Add a stock to your Hub</h2><div class="meta">Stocks you hold are added automatically. Add any other stock to watch it, take notes and write a thesis before you buy.</div>
         <input type="text" id="as-q" style="margin-top:14px" placeholder="Search by symbol or name, e.g. INFY, Apple" value="${esc(m.q)}" oninput="App.searchStocks(this.value)">
         <div id="as-results" class="as-results">${addStockResults(m.q)}</div>
         <div class="row" style="justify-content:space-between;margin-top:12px"><span class="meta">Mock list · real search covers NSE, BSE, NASDAQ, NYSE</span><button class="btn secondary" onclick="App.closeModal()">Done</button></div>`;
@@ -1183,21 +1173,21 @@ const App = (() => {
       if (position(sym)) db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym);
       else if (!isWatched(sym)) db.dashboard.watchlist.push({ symbol: sym, added_at: NOW.toISOString() });
       if (ui.modal && ui.modal.kind === 'addstock') $('#as-results').innerHTML = addStockResults(ui.modal.q);
-      render(); toast(`${sym} added to your dashboard`, () => { actions.removeFromDashboard(sym, true); });
+      render(); toast(`${sym} added to your Hub`, () => { actions.removeFromDashboard(sym, true); });
     },
     removeFromDashboard(sym, silent) {
       if (position(sym)) {
         if (!isHidden(sym)) db.dashboard.hidden.push(sym);
         render();
-        if (!silent) toast(`${sym} removed from the dashboard. It’s still synced from ${position(sym).lots.map((l) => BROKERS[l.broker].name).join(' and ')}.`, () => actions.unhide(sym, true));
+        if (!silent) toast(`${sym} removed from the Hub. It’s still synced from ${position(sym).lots.map((l) => BROKERS[l.broker].name).join(' and ')}.`, () => actions.unhide(sym, true));
       } else {
         const w = db.dashboard.watchlist.find((x) => x.symbol === sym);
         db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x.symbol !== sym);
         render();
-        if (!silent) toast(`${sym} removed from the dashboard. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => { db.dashboard.watchlist.push(w); render(); });
+        if (!silent) toast(`${sym} removed from the Hub. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => { db.dashboard.watchlist.push(w); render(); });
       }
     },
-    unhide(sym, silent) { db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym); if (ui.filter === 'hidden' && !db.dashboard.hidden.length) ui.filter = 'all'; render(); if (!silent) toast(`${sym} is back on the dashboard`); },
+    unhide(sym, silent) { db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym); if (ui.filter === 'hidden' && !db.dashboard.hidden.length) ui.filter = 'all'; render(); if (!silent) toast(`${sym} is back on the Hub`); },
     undo() { const f = undoFn; undoFn = null; document.querySelectorAll('.toast').forEach((t) => t.remove()); if (f) f(); },
     openNewTrigger(sym) { ui.modal = { kind: 'trigger', sym, type: 'pct_move', direction: 'down', percent: 15, level: '', days: 90, event: 'results' }; renderModal(); },
     ntType(v) { ui.modal.type = v; renderModal(); },
@@ -1311,7 +1301,7 @@ const App = (() => {
     return list.map((i) => {
       const held = position(i.symbol);
       const on = (held && !isHidden(i.symbol)) || isWatched(i.symbol);
-      const btn = on ? '<span class="meta">On dashboard ✓</span>'
+      const btn = on ? '<span class="meta">On Hub ✓</span>'
         : `<button class="btn small ${held ? 'secondary' : 'primary'}" onclick="App.addToDashboard('${i.symbol}')">${held ? 'Show again' : '＋ Add'}</button>`;
       return `<div class="as-row"><div class="grow"><b>${i.symbol}</b> <span class="meta">${esc(i.name)}</span>
         <div class="meta">${i.exchange} · ${marketOf(i.exchange) === 'IN' ? 'India' : 'US'}${held ? ` · you hold ${held.quantity}` : ''}</div></div>${btn}</div>`;

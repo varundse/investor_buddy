@@ -79,8 +79,10 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 .banner b { display: block; font-size: 15px; }
 .banner span { font-size: 13px; opacity: .92; }
 
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 20px; }
-@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.kpi.tap { cursor: pointer; }
+.kpi.fired { background: var(--amber-soft); border-color: #f3dcae; }
+.kpi.fired .sub { color: #5e3a00; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 .kpi .lbl { font-size: 12px; color: var(--ink-3); }
 .kpi .val { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -155,7 +157,8 @@ ul.clean li .grow { line-height: 1.45; }
 .notice { font-size: 12px; color: var(--ink-3); line-height: 1.45; margin-top: 10px; }
 
 /* ---------- dashboard grid ---------- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
 .stock-card { padding: 14px 16px 12px; margin: 0; display: flex; flex-direction: column; }
 .stock-card .head { display: flex; align-items: center; gap: 8px; }
 .stock-card .sym { font-weight: 700; font-size: 16px; }
