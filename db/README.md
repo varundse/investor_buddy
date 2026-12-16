@@ -8,8 +8,8 @@ Everything lives in schema `ib`. Load with `psql -f schema.sql` (one transaction
 | Mock key (`data.js`) | Table(s) |
 |---|---|
 | `user` | `users`, `auth_identities` (Google / email sign-in) |
-| `connections` | `broker_connections` (tokens stored encrypted; Vested has none) |
-| Vested CSV upload | `uploads` (mapping, parsed rows, diff) |
+| `connections` | `broker_connections` (tokens stored encrypted; any broker can be `manual_upload` via CSV import; Vested is CSV-only) |
+| CSV import (`../server`) | `uploads` — one row per broker in a file, sharing `batch_id` (parsed rows, diff) |
 | `holdings` | `holdings` — one row per broker lot |
 | positions | view `positions` — lots grouped per stock, weighted average |
 | `trades` | `trades` — persisted on every sync (Kite only returns today's orders); Vested rows are `upload_inferred` |

@@ -1,1 +1,97 @@
-# investor_buddy
+# Investor Buddy
+
+Records **why** you bought each stock and checks that reason over time, across Zerodha (Kite), INDmoney and Vested.
+
+| Folder | What it is |
+|---|---|
+| `ui-mock/` | Clickable web UI mock (plain HTML/JS, in-memory mock data). Open `ui-mock/index.html`. See `ui-mock/README.md` |
+| `ui-mock-mobile/` | Earlier mobile mock |
+| `db/` | PostgreSQL schema (`db/schema.sql`). See `db/README.md` |
+| `server/` | Backend: portfolio CSV import into PostgreSQL, with an upload page. See `server/README.md` |
+
+## Import your portfolio from a CSV
+
+### 1. One-time setup
+
+You need **Node.js 20+** and **PostgreSQL 15+**.
+
+```sh
+# PostgreSQL on macOS (Homebrew). postgresql@16 is keg-only, so add its bin to PATH.
+brew install postgresql@16
+brew services start postgresql@16
+export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
+createdb investor_buddy
+
+# or with Docker instead:
+# docker run -d --name ib-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:16
+# export DATABASE_URL=postgres://postgres:dev@localhost:5432/postgres
+```
+
+```sh
+cd server
+npm install
+export DATABASE_URL=postgres://localhost:5432/investor_buddy   # skip if you set it for Docker above
+npm run db:init                                                 # creates the tables (schema "ib")
+```
+
+### 2. Start the server
+
+```sh
+cd server
+export DATABASE_URL=postgres://localhost:5432/investor_buddy
+npm start
+```
+
+Open **http://localhost:8080**. (Use `PORT=3000 npm start` for another port.)
+
+### 3. Prepare the CSV
+
+1. On the import page click **Download template** (`investor_buddy_portfolio_template.csv`).
+2. Download your holdings from each broker (Kite, INDmoney, Vested) as a spreadsheet/CSV.
+3. Copy each stock into the template, one row per stock per broker:
+
+   ```csv
+   broker,symbol,exchange,quantity,average_price,first_bought_on,name
+   zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank
+   zerodha,TITAN,NSE,15,3280,,Titan Company
+   indmoney,MSFT,NASDAQ,2,438.00,2026-07-14,Microsoft
+   vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA
+   ```
+
+   - `broker`: `zerodha`, `indmoney` or `vested`
+   - `symbol`: the exchange ticker (e.g. `HDFCBANK`, `M&M`, `MSFT`, `BRK.B`)
+   - `exchange`: `NSE`, `BSE`, `NASDAQ` or `NYSE` (Zerodha → NSE/BSE, Vested → US, INDmoney → either)
+   - `quantity`: shares held (whole shares for Indian stocks; fractions allowed for US)
+   - `average_price`: your average buy price per share, ₹ for Indian and $ for US stocks, **without** the currency symbol
+   - `first_bought_on` *(optional)*: `YYYY-MM-DD`
+   - `name` *(optional)*: company name
+
+4. Save as **CSV** (in Excel/Sheets: *File → Save as / Download → CSV*).
+
+**Include every stock you hold at a broker.** Each broker in the file is treated as your complete holdings
+there: a stock you leave out is recorded as **sold** (untick *Treat stocks missing from the file as sold* to
+avoid that). Brokers you leave out of the file are not touched, so you can import one broker at a time.
+
+### 4. Upload
+
+1. Choose or drop the CSV on the page.
+2. If something is wrong, the page lists each problem by line and column and **nothing is imported**. Fix the file and upload it again.
+3. Otherwise review **Check the changes**: for each broker, which stocks are new, bought more, sold some, sold, or unchanged, and the trade that will be recorded (`est.` = price estimated).
+4. Click **Import**. The holdings table at the bottom shows what is now in the database.
+
+The first import for a broker is your opening portfolio. When you import again later (e.g. monthly),
+only the differences are recorded as buys/sells, and each one becomes a "why did you buy/sell?" prompt.
+Importing the same file twice changes nothing.
+
+### Tests
+
+```sh
+cd server
+npm test                                          # CSV rules
+TEST_DATABASE_URL=postgres://localhost:5432/ib_test npm test   # + database/API tests
+```
+
+`TEST_DATABASE_URL` must be a **throwaway** database: the tests drop and recreate schema `ib` in it
+(`createdb ib_test` first).
+
+> Sign-in is not built yet: the server acts as a single local dev user. Don't expose it to the internet.

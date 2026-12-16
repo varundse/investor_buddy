@@ -1,0 +1,23 @@
+.page.narrow.imp { max-width: 980px; }
+.imp .card h3 { margin-bottom: 4px; }
+.imp table.fmt { margin-top: 12px; }
+.imp table.tbl td, .imp table.tbl th { padding: 8px 12px; }
+.drop { display: block; margin-top: 12px; border: 2px dashed var(--line); border-radius: var(--radius); padding: 26px; text-align: center; cursor: pointer; color: var(--ink-2); }
+.drop:hover, .drop.over { border-color: var(--brand); background: var(--brand-soft); }
+.drop input { display: none; }
+.drop .big { font-size: 26px; color: var(--brand); }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: var(--ink-2); }
+.errbox { border-color: #f2c5c5; }
+.errbox h3 { color: var(--red); }
+.bhead { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; }
+.bhead .sum { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.pill.ch-new, .pill.ch-more { background: var(--brand-soft); color: var(--brand); }
+.pill.ch-fewer, .pill.ch-sold { background: #fdecdf; color: #b05a12; }
+.pill.ch-average_changed, .pill.ch-kept { background: var(--amber-soft); color: var(--amber); }
+.pill.ch-unchanged { background: var(--surface-2); color: var(--ink-3); border: 1px solid var(--line); }
+tr.quiet td { color: var(--ink-3); }
+.est { color: var(--ink-3); font-size: 11px; }
+.okbox { border-color: #bfe3cc; }
+.okbox h3 { color: var(--green); }
+.foot-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; align-items: center; }
+.foot-actions .meta { margin-right: auto; }

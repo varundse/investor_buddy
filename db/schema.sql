@@ -141,18 +141,23 @@ CREATE TABLE broker_connections (                           -- GET /connections
   connected_at    timestamptz NOT NULL DEFAULT now(),
   disconnected_at timestamptz,
   UNIQUE (user_id, broker),
-  CHECK ((method = 'manual_upload') = (broker = 'vested')),
+  -- Any broker can be fed by CSV import (manual_upload); Vested has no API, Kite is the only OAuth one.
+  CHECK (broker <> 'vested' OR method = 'manual_upload'),
+  CHECK (method <> 'api_oauth' OR broker = 'zerodha'),
   CHECK (method <> 'manual_upload' OR (access_token_enc IS NULL AND refresh_token_enc IS NULL))
 );
 
-CREATE TABLE uploads (                                      -- POST /uploads/:broker/preview, /commit
+CREATE TABLE uploads (                                      -- POST /api/imports (preview), /api/imports/:batch/commit
+  -- One row per broker in an uploaded CSV; rows from the same file share batch_id.
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id        uuid NOT NULL,
   user_id         uuid NOT NULL REFERENCES users ON DELETE CASCADE,
   connection_id   uuid NOT NULL REFERENCES broker_connections ON DELETE CASCADE,
   file_name       text NOT NULL,
   file_sha256     text NOT NULL,
-  column_mapping  jsonb NOT NULL,                           -- { symbol: 'Ticker', quantity: 'Units', average_price: 'Avg Cost' }
-  parsed_rows     jsonb NOT NULL,                           -- [{ symbol, quantity, average_price }]
+  column_mapping  jsonb,                                    -- null for the fixed import format; set when columns were mapped (Vested raw export)
+  parsed_rows     jsonb NOT NULL,                           -- [{ symbol, exchange, quantity, average_price, first_bought_on, name, line }]
+  missing_as_sold boolean NOT NULL DEFAULT true,            -- stocks held before but absent from the file are sold
   diff            jsonb NOT NULL,                           -- [{ symbol, change: new|more|fewer|missing, qty_delta, implied_price, treat_as_sold }]
   status          upload_status NOT NULL DEFAULT 'previewed',
   created_at      timestamptz NOT NULL DEFAULT now(),
@@ -160,6 +165,7 @@ CREATE TABLE uploads (                                      -- POST /uploads/:br
   CHECK ((status = 'committed') = (committed_at IS NOT NULL))
 );
 CREATE INDEX uploads_user_idx ON uploads (user_id, created_at DESC);
+CREATE INDEX uploads_batch_idx ON uploads (batch_id);
 
 CREATE TABLE holdings (                                     -- GET /holdings: one row per broker lot
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),

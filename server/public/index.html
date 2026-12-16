@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Import portfolio — Investor Buddy</title>
+  <link rel="stylesheet" href="/mock/styles.css">
+  <link rel="stylesheet" href="/import.css">
+</head>
+<body>
+  <div class="page narrow imp">
+    <div class="pagehead">
+      <div><h1>Import portfolio</h1><div class="sub">Upload holdings from Zerodha (Kite), INDmoney or Vested in the Investor Buddy CSV format.</div></div>
+      <div class="actions"><a class="btn secondary" href="/api/imports/template.csv" download>⤓ Download template</a></div>
+    </div>
+
+    <div class="card">
+      <h3>1 · Put your holdings in this format</h3>
+      <p>Download your holdings from the broker, then copy them into the template — one row per stock per broker.</p>
+      <table class="tbl fmt">
+        <thead><tr><th>Column</th><th></th><th>What to put</th><th>Example</th></tr></thead>
+        <tbody>
+          <tr><td><code>broker</code></td><td><span class="pill neutral">required</span></td><td><code>zerodha</code>, <code>indmoney</code> or <code>vested</code></td><td>zerodha</td></tr>
+          <tr><td><code>symbol</code></td><td><span class="pill neutral">required</span></td><td>Exchange ticker (Kite "Instrument", US ticker)</td><td>HDFCBANK, MSFT</td></tr>
+          <tr><td><code>exchange</code></td><td><span class="pill neutral">required</span></td><td><code>NSE</code>, <code>BSE</code>, <code>NASDAQ</code> or <code>NYSE</code></td><td>NSE</td></tr>
+          <tr><td><code>quantity</code></td><td><span class="pill neutral">required</span></td><td>Shares held. Whole shares for India; fractions allowed for US</td><td>40, 12.5</td></tr>
+          <tr><td><code>average_price</code></td><td><span class="pill neutral">required</span></td><td>Average buy price per share in the stock's currency (₹ for NSE/BSE, $ for US), no symbol</td><td>1612.40</td></tr>
+          <tr><td><code>first_bought_on</code></td><td><span class="pill none">optional</span></td><td>Date of first purchase, <code>YYYY-MM-DD</code></td><td>2025-10-27</td></tr>
+          <tr><td><code>name</code></td><td><span class="pill none">optional</span></td><td>Company name (used if the stock is new to Investor Buddy)</td><td>HDFC Bank</td></tr>
+        </tbody>
+      </table>
+      <p class="notice">Each broker in the file is treated as your <b>complete</b> holdings at that broker: stocks that are no longer in the file are recorded as sold. Brokers not in the file are left as they are. Zerodha holds NSE/BSE stocks, Vested holds US stocks, INDmoney can hold either.</p>
+    </div>
+
+    <div class="card">
+      <h3>2 · Upload the file</h3>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".csv,text/csv">
+        <div class="big">⤒</div>
+        <div><b id="fileLabel">Choose a CSV file</b> or drop it here</div>
+        <div class="meta">Max 1 MB, 5,000 rows</div>
+      </label>
+      <label class="check"><input type="checkbox" id="missingAsSold" checked> Treat stocks missing from the file as sold</label>
+    </div>
+
+    <div id="preview"></div>
+    <div id="result"></div>
+
+    <div class="section-title">Holdings in the database</div>
+    <div id="holdings"><div class="meta">Loading…</div></div>
+  </div>
+  <script src="/import.js"></script>
+</body>
+</html>

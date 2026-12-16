@@ -1,0 +1,75 @@
+# Investor Buddy server — portfolio CSV import
+
+Import holdings from Zerodha (Kite), INDmoney or Vested into PostgreSQL. You download holdings from
+the broker, convert them to the fixed Investor Buddy CSV format, and upload the file on the import page.
+
+## Run
+
+```sh
+cd server
+npm install
+export DATABASE_URL=postgres://user:pass@localhost:5432/investor_buddy
+npm run db:init            # loads ../db/schema.sql (npm run db:init -- --reset drops schema ib first)
+npm start                  # http://localhost:8080  (PORT to change)
+```
+
+Tests: `npm test` runs the CSV unit tests. The integration tests also need a throwaway database:
+`TEST_DATABASE_URL=postgres://… npm test`. **They drop and reload schema `ib` in that database.**
+
+**Auth is a dev stub:** every request acts as `DEV_USER_EMAIL` (default `dev@investorbuddy.local`), created on first
+use. Replace `resolveUser()` in `src/server.js` with the real session lookup before deploying.
+
+## CSV format (fixed)
+
+```csv
+broker,symbol,exchange,quantity,average_price,first_bought_on,name
+zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank
+indmoney,MSFT,NASDAQ,2,438.00,2026-07-14,Microsoft
+vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA
+```
+
+| Column | Required | Rules |
+|---|---|---|
+| `broker` | yes | `zerodha`, `indmoney`, `vested` |
+| `symbol` | yes | Exchange ticker; letters, digits, `& . -` (e.g. `M&M`, `BRK.B`) |
+| `exchange` | yes | `NSE`, `BSE`, `NASDAQ`, `NYSE`. Zerodha: NSE/BSE only. Vested: US only. INDmoney: either |
+| `quantity` | yes | > 0. Whole shares for NSE/BSE; up to 6 decimals for US |
+| `average_price` | yes | ≥ 0, in the stock's currency (₹ for NSE/BSE, $ for US), no currency symbol, ≤ 4 decimals. `1,612.40` is accepted |
+| `first_bought_on` | no | `YYYY-MM-DD`, not in the future |
+| `name` | no | Company name, used when the stock isn't in `instruments` yet |
+
+Header names are exact (any order, any case). Unknown columns are rejected, so an unconverted broker export
+fails with a clear message instead of importing garbage. One row per broker per stock; blank lines are ignored.
+Max 1 MB / 5,000 rows. **Any error rejects the whole file**; the page lists every problem by line and column.
+
+## What an import does
+
+Each broker in the file is a **complete snapshot** of that broker's holdings. Brokers not in the file are untouched.
+
+| Compared with the database | Holdings | Trade recorded (`source = upload_inferred`) |
+|---|---|---|
+| New stock | lot added | BUY all, at the file's average, dated `first_bought_on` (or today) |
+| More shares | lot updated | BUY the difference at the implied price `(new_qty·new_avg − old_qty·old_avg) / Δqty`, marked estimate |
+| Fewer shares | lot updated | SELL the difference at the latest quote (or the old average), marked estimate |
+| Missing from file | lot deleted | SELL all (untick "Treat stocks missing from the file as sold" to keep the lot) |
+| Same quantity, new average | lot updated | none (e.g. a corporate action) |
+
+- The **first import for a broker is a baseline**: trades are recorded as the opening portfolio, with no
+  "why did you buy?" prompts. Later imports create a `sync_events` row per trade (the Inbox prompts).
+- If the user has no connection for that broker, a `manual_upload` connection is created; otherwise
+  `last_synced_at` is updated (an API connection keeps its method).
+- Each broker in the file gets an `uploads` row (sharing a `batch_id`) holding the parsed rows and the diff.
+
+## API
+
+| Method | Path | Body → response |
+|---|---|---|
+| GET | `/api/imports/template.csv` | the template |
+| POST | `/api/imports/preview` | `{ file_name, csv, missing_as_sold }` → `422 { errors[] }` or `200 { brokers[{ broker, baseline, changes[], summary }], preview_token }`. Writes nothing |
+| POST | `/api/imports/commit` | same body + `preview_token` → `200 { batch_id, brokers[{ trades, prompts }] }`; `409` if holdings changed since the preview; `400` without a token |
+| GET | `/api/imports` | last 20 imports |
+| GET | `/api/holdings` | current lots |
+
+The preview is stateless: commit re-sends the file and re-computes the diff in one transaction (holdings rows
+locked). The token is a hash of the file and the holdings it was compared against, so the user always
+confirms exactly what gets written.
