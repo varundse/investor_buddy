@@ -1,0 +1,144 @@
+// Investor Buddy API (portfolio CSV import) — node:http, no framework.
+//
+//   GET  /api/imports/template.csv   fixed-format template
+//   POST /api/imports/preview        { file_name, csv, missing_as_sold } -> errors or per-broker changes + preview_token
+//   POST /api/imports/commit         same body + preview_token            -> applied; 409 if holdings changed since preview
+//   GET  /api/imports                recent imports
+//   GET  /api/holdings               current lots (all brokers)
+//   Static: /            -> public/ (import page)
+//           /mock/...    -> ../ui-mock (shared stylesheet)
+//
+// AUTH IS A DEV STUB: every request acts as the user DEV_USER_EMAIL (created on start).
+// Replace resolveUser() with the real session lookup (POST /auth/google | /auth/email).
+
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, dirname, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPool, withUser } from './db.js';
+import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
+import { plan, commit, StaleError } from './importer.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const STATIC = { '/mock/': join(here, '../../ui-mock'), '/': join(here, '../public') };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml' };
+
+export function createServer({ pool, devUserEmail = process.env.DEV_USER_EMAIL || 'dev@investorbuddy.local' }) {
+  let devUserId = null;
+  async function resolveUser() {
+    if (devUserId) return devUserId;
+    const r = await pool.query(
+      `INSERT INTO users (name, email) VALUES ('Dev user', $1)
+       ON CONFLICT (lower(email)) WHERE email IS NOT NULL DO UPDATE SET email = EXCLUDED.email RETURNING id`, [devUserEmail]);
+    return (devUserId = r.rows[0].id);
+  }
+
+  const send = (res, status, body, headers = {}) => {
+    const json = typeof body !== 'string';
+    res.writeHead(status, { 'content-type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', ...headers });
+    res.end(json ? JSON.stringify(body) : body);
+  };
+
+  async function readJSON(req) {
+    let size = 0; const chunks = [];
+    for await (const c of req) {
+      size += c.length;
+      if (size > MAX_BYTES * 2) { const e = new Error('Request too large'); e.status = 413; throw e; }
+      chunks.push(c);
+    }
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
+    catch { const e = new Error('Body must be JSON'); e.status = 400; throw e; }
+  }
+
+  function importInput(body) {
+    const csv = typeof body.csv === 'string' ? body.csv : '';
+    const fileName = String(body.file_name || 'upload.csv').slice(0, 200);
+    const missingAsSold = body.missing_as_sold !== false;
+    const parsed = parseImport(csv);
+    const fileSha = createHash('sha256').update(csv).digest('hex');
+    return { csv, fileName, missingAsSold, parsed, fileSha };
+  }
+
+  const routes = {
+    'GET /api/imports/template.csv': async (req, res) =>
+      send(res, 200, TEMPLATE, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="investor_buddy_portfolio_template.csv"' }),
+
+    'POST /api/imports/preview': async (req, res) => {
+      const { parsed, missingAsSold, fileName } = importInput(await readJSON(req));
+      if (parsed.errors.length) return send(res, 422, { ok: false, file_name: fileName, errors: parsed.errors, valid_rows: parsed.rows.length });
+      const userId = await resolveUser();
+      const p = await withUser(pool, userId, (c) => plan(c, userId, parsed, { missingAsSold }));
+      send(res, 200, { ok: true, file_name: fileName, rows: parsed.rows.length, missing_as_sold: missingAsSold, ...p });
+    },
+
+    'POST /api/imports/commit': async (req, res) => {
+      const body = await readJSON(req);
+      const { parsed, missingAsSold, fileName, fileSha } = importInput(body);
+      if (parsed.errors.length) return send(res, 422, { ok: false, errors: parsed.errors });
+      if (!body.preview_token) return send(res, 400, { ok: false, error: 'preview_token is required: preview the file first.' });
+      const userId = await resolveUser();
+      try {
+        const r = await withUser(pool, userId, (c) => commit(c, userId, parsed, { fileName, fileSha, missingAsSold, previewToken: body.preview_token }));
+        send(res, 200, { ok: true, ...r });
+      } catch (e) {
+        if (e instanceof StaleError) return send(res, 409, { ok: false, error: e.message });
+        throw e;
+      }
+    },
+
+    'GET /api/imports': async (req, res) => {
+      const userId = await resolveUser();
+      const r = await withUser(pool, userId, (c) => c.query(
+        `SELECT u.id, u.batch_id, c.broker, u.file_name, u.committed_at, jsonb_array_length(u.parsed_rows) AS rows,
+                (SELECT count(*) FROM trades t WHERE t.upload_id = u.id)::int AS trades
+           FROM uploads u JOIN broker_connections c ON c.id = u.connection_id
+          WHERE u.user_id = $1 ORDER BY u.created_at DESC LIMIT 20`, [userId]));
+      send(res, 200, { imports: r.rows });
+    },
+
+    'GET /api/holdings': async (req, res) => {
+      const userId = await resolveUser();
+      const r = await withUser(pool, userId, (c) => c.query(
+        `SELECT c.broker, i.symbol, i.exchange, i.name, i.currency, h.quantity, h.average_price, h.first_bought_on, h.synced_at
+           FROM holdings h JOIN broker_connections c ON c.id = h.connection_id JOIN instruments i ON i.id = h.instrument_id
+          WHERE h.user_id = $1 ORDER BY i.currency, i.symbol, c.broker`, [userId]));
+      send(res, 200, { holdings: r.rows });
+    },
+  };
+
+  async function serveStatic(req, res, path) {
+    for (const [prefix, dir] of Object.entries(STATIC)) {
+      if (!path.startsWith(prefix)) continue;
+      const rel = path.slice(prefix.length) || 'index.html';
+      const file = normalize(join(dir, rel));
+      if (!file.startsWith(dir + sep)) return send(res, 403, 'Forbidden');
+      try {
+        const data = await readFile(file);
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+        return res.end(data);
+      } catch { return send(res, 404, 'Not found'); }
+    }
+    send(res, 404, 'Not found');
+  }
+
+  return http.createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    const handler = routes[`${req.method} ${path}`];
+    try {
+      if (handler) return await handler(req, res);
+      if (path.startsWith('/api/')) return send(res, 404, { ok: false, error: 'Not found' });
+      if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
+      return await serveStatic(req, res, path);
+    } catch (e) {
+      if (e.status) return send(res, e.status, { ok: false, error: e.message });
+      console.error(e);
+      send(res, 500, { ok: false, error: 'Internal error' });
+    }
+  });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const port = Number(process.env.PORT || 8080);
+  createServer({ pool: createPool() }).listen(port, () => console.log(`Investor Buddy API on http://localhost:${port}`));
+}
