@@ -51,6 +51,37 @@ const App = (() => {
   const live = (b) => { const c = conn(b); return c && c.status !== 'disconnected'; };
   const isStale = (c) => c.method === 'manual_upload' && c.status !== 'disconnected' && daysSince(c.last_synced_at) > c.stale_after_days;
   const marketOf = (exchange) => (['NSE', 'BSE'].includes(exchange) ? 'IN' : 'US');
+
+  // ----- live market data (Tiingo EOD via the Investor Buddy server) -----
+  // When the mock is served by the server (/mock/...), stocks tracked on the Market data page are loaded
+  // from Postgres (GET /api/market/tracked) and merged in. Opened as a file or on GitHub Pages it stays pure mock.
+  const API = location.protocol.startsWith('http') && location.pathname.startsWith('/mock/');
+  const feed = { on: false, symbols: new Set(), asOf: null };
+  const isLive = (sym) => feed.symbols.has(sym);
+  function mergeLive(target, tracked) {
+    for (const t of tracked) {
+      if (!t.candles || t.candles.length < 2) continue;
+      if (!target.instruments.some((i) => i.symbol === t.symbol)) target.instruments.push({ symbol: t.symbol, name: t.name, exchange: t.exchange, currency: t.currency });
+      target.prices[t.symbol] = { symbol: t.symbol, currency: t.currency, source: 'tiingo', candles: t.candles.map((c) => ({ date: String(c.date).slice(0, 10), close: c.close })) };
+      target.quotes[t.symbol] = { currency: t.currency, ltp: t.ltp, prev_close: t.prev_close, as_of: t.as_of, source: 'tiingo' };
+      if (t.watchlist && !target.dashboard.watchlist.some((w) => w.symbol === t.symbol)) target.dashboard.watchlist.push({ symbol: t.symbol, added_at: t.added_at || new Date().toISOString(), source: 'tiingo' });
+      if (t.watchlist) target.dashboard.hidden = target.dashboard.hidden.filter((x) => x !== t.symbol);
+    }
+  }
+  async function loadLive() {
+    if (!API) return;
+    try {
+      const r = await fetch('/api/market/tracked');
+      if (!r.ok) return;
+      const { tracked } = await r.json();
+      feed.on = true; feed.symbols = new Set(tracked.filter((t) => t.candles && t.candles.length > 1).map((t) => t.symbol));
+      feed.asOf = tracked.map((t) => (t.candles.at(-1) || {}).date).filter(Boolean).sort().pop() || null;
+      mergeLive(window.MOCK, tracked); // so "Reset mock data" keeps them
+      mergeLive(db, tracked);
+      render();
+    } catch { /* server not reachable: stay on mock data */ }
+  }
+  const liveCall = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
   const brokerPill = (b) => `<span class="pill broker ${b}">${BROKERS[b].name}</span>`;
 
   // One position per stock, aggregated across broker lots (GET /positions)
@@ -290,7 +321,7 @@ const App = (() => {
   }, true);
   window.addEventListener('resize', () => ui.bubble && closeBubble());
 
-  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot"></i>Your note</span>' : ''}<span class="meta">Licensed market-data feed · 15 min delayed</span>${extra}</div>`;
+  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot"></i>Your note</span>' : ''}<span class="meta">${feed.symbols.size ? `${feed.symbols.size} from Tiingo (end of day${feed.asOf ? `, ${fmtDate(feed.asOf)}` : ''}) · rest from the mock feed` : 'Licensed market-data feed · 15 min delayed'}</span>${extra}</div>`;
 
   // ---------- shared pieces ----------
   const triggerCard = (t, { showSymbol = false, actions = true } = {}) => {
@@ -398,7 +429,7 @@ const App = (() => {
         <div class="head"><span class="sym">${p.symbol}</span><span class="meta">${p.exchange}${p.held ? ` · ${p.quantity} sh` : ''}</span><span class="grow"></span>
           ${!p.held ? '<span class="pill app">Watching</span>' : ''}
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
-        ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} today</span><span class="grow"></span>
+        ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? `on ${fmtDate((db.prices[p.symbol].candles.at(-1) || {}).date)}` : 'today'}</span><span class="grow"></span>
           ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : '<div class="px meta">No quote</div>'}
         ${chart(p.symbol, { range: ui.range, w: 560, h: 220 })}
       </div>`;
@@ -416,7 +447,7 @@ const App = (() => {
     const brokerOpts = [['all', 'All brokers'], ...db.connections.filter((c) => c.status !== 'disconnected').map((c) => [c.broker, BROKERS[c.broker].name])];
     return `<div class="page">
       <div class="pagehead"><div><h1>Hub</h1></div>
-        <div class="actions"><button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button><button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
+        <div class="actions"><button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button>${API ? '<a class="btn secondary" href="/market.html">📈 Market data</a>' : ''}<button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
 
 
       <div class="kpis">
@@ -569,7 +600,7 @@ const App = (() => {
           ${brokerButtons(sym)}</div></div>
       ${open.map((e) => `<div class="banner amber" onclick="App.go('#/review/${e.id}')" style="margin-bottom:14px"><div class="ic">⚑</div><div class="grow"><b>Trigger fired ${rel(e.fired_at)}</b><span>${esc(e.fired_detail)} Review it against your thesis.</span></div><div>›</div></div>`).join('')}
       <div class="card">
-        <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) today</span>` : ''}<span class="grow"></span>
+        <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) ${isLive(sym) ? `on ${fmtDate((db.prices[sym].candles.at(-1) || {}).date)} close` : 'today'}</span>` : ''}<span class="grow"></span>
           ${seg(Object.keys(RANGE_N).map((k) => [k, k]), ui.stockRange, 'App.setStockRange')}</div>
         ${chart(sym, { range: ui.stockRange, w: 1000, h: 300, detailed: true })}
         ${chartLegend(true)}
@@ -1263,8 +1294,12 @@ const App = (() => {
       } else {
         const w = db.dashboard.watchlist.find((x) => x.symbol === sym);
         db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x.symbol !== sym);
+        const wasLive = isLive(sym);
+        if (wasLive) { liveCall('/api/market/untrack', { ticker: sym }); window.MOCK.dashboard.watchlist = window.MOCK.dashboard.watchlist.filter((x) => x.symbol !== sym); }
         render();
-        if (!silent) toast(`${sym} removed from the Hub. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => { db.dashboard.watchlist.push(w); render(); });
+        if (!silent) toast(`${sym} removed from the Hub. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => {
+          db.dashboard.watchlist.push(w); if (wasLive) liveCall('/api/market/track', { ticker: sym }); render();
+        });
       }
     },
     unhide(sym, silent) { db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym); if (ui.filter === 'hidden' && !db.dashboard.hidden.length) ui.filter = 'all'; render(); if (!silent) toast(`${sym} is back on the Hub`); },
@@ -1404,5 +1439,6 @@ const App = (() => {
   }
 
   render();
+  loadLive();
   return actions;
 })();

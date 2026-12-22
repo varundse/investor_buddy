@@ -1,4 +1,4 @@
-# Investor Buddy server — portfolio CSV import
+# Investor Buddy server — portfolio CSV import and market data
 
 Import holdings from Zerodha (Kite), INDmoney or Vested into PostgreSQL. You download holdings from
 the broker, convert them to the fixed Investor Buddy CSV format, and upload the file on the import page.
@@ -10,7 +10,7 @@ cd server
 npm install
 export DATABASE_URL=postgres://user:pass@localhost:5432/investor_buddy
 npm run db:init            # loads ../db/schema.sql (npm run db:init -- --reset drops schema ib first)
-npm start                  # http://localhost:8080  (PORT to change)
+TIINGO_API_KEY=… npm start # http://localhost:8080  (PORT to change; key optional, enables market data)
 ```
 
 Tests: `npm test` runs the CSV unit tests. The integration tests also need a throwaway database:
@@ -69,6 +69,23 @@ Each broker in the file is a **complete snapshot** of that broker's holdings. Br
 | POST | `/api/imports/commit` | same body + `preview_token` → `200 { batch_id, brokers[{ trades, prompts }] }`; `409` if holdings changed since the preview; `400` without a token |
 | GET | `/api/imports` | last 20 imports |
 | GET | `/api/holdings` | current lots |
+
+## Market data (Tiingo)
+
+Set `TIINGO_API_KEY` to enable it; without the key these endpoints return `503` and the page says how to set it up.
+The key is sent to Tiingo as `Authorization: Token …` and never reaches the browser.
+
+| Method | Path | Body → response |
+|---|---|---|
+| GET | `/api/market/status` | `{ configured }` |
+| GET | `/api/market/search?q=` | `{ results[{ ticker, name, asset_type }] }`: active US stocks and ETFs (Tiingo search, beta), cached 10 min |
+| POST | `/api/market/track` | `{ ticker, years }`: fetches meta + daily bars (first time: `years` of history, 1–10, default 2; later only new days, with a 5-day overlap for corrections), upserts `instruments`, `price_candles` (`source = 'tiingo'`) and `quotes`, and adds a `watchlist` row to `dashboard_items`. `404` unknown ticker or no data, `422` non-US exchange, `429` rate limited |
+| POST | `/api/market/refresh` | `{ ticker? }`: one ticker, or every tracked one (max 25, one at a time; stops on `429`) |
+| POST | `/api/market/untrack` | `{ ticker }`: removes the Hub watchlist row; price history is kept |
+| GET | `/api/market/tracked` | Hub stocks (watchlist or held) that have Tiingo data: quote, last 420 closes, `stored { days, first, fetched_at }`. The Hub loads this |
+
+Tiingo `exchangeCode` maps to `NASDAQ`, `NYSE`, `NYSEARCA`, `NYSEMKT` (NYSE American) or `BATS` (Cboe). Anything else is refused.
+Quotes are the latest close, timestamped 16:00 New York time.
 
 The preview is stateless: commit re-sends the file and re-computes the diff in one transaction (holdings rows
 locked). The token is a hash of the file and the holdings it was compared against, so the user always

@@ -28,7 +28,7 @@ CREATE TYPE broker              AS ENUM ('zerodha', 'indmoney', 'vested');
 CREATE TYPE connection_method   AS ENUM ('api_oauth', 'api', 'manual_upload');
 CREATE TYPE connection_status   AS ENUM ('connected', 'expired', 'stale', 'error', 'disconnected');
 CREATE TYPE currency_code       AS ENUM ('INR', 'USD');
-CREATE TYPE exchange_code       AS ENUM ('NSE', 'BSE', 'NASDAQ', 'NYSE');
+CREATE TYPE exchange_code       AS ENUM ('NSE', 'BSE', 'NASDAQ', 'NYSE', 'NYSEARCA', 'NYSEMKT', 'BATS');  -- last three: US listings from Tiingo (ETFs, AMEX, Cboe BZX)
 CREATE TYPE trade_side          AS ENUM ('BUY', 'SELL');
 CREATE TYPE trade_source        AS ENUM ('api', 'upload_inferred', 'manual');
 CREATE TYPE sync_event_type     AS ENUM ('BUY', 'SELL');
@@ -90,10 +90,17 @@ CREATE TABLE instruments (                                  -- GET /instruments?
 );
 CREATE INDEX instruments_search_idx ON instruments USING gin (to_tsvector('simple', symbol || ' ' || name));
 
-CREATE TABLE price_candles (                                -- GET /prices/:symbol   (daily closes; cache of the feed)
+CREATE TABLE price_candles (                                -- GET /prices/:symbol   (daily bars; cache of the feed)
   instrument_id   uuid NOT NULL REFERENCES instruments ON DELETE CASCADE,
   trade_date      date NOT NULL,
-  close           numeric(18,4) NOT NULL,
+  open            numeric(18,4),
+  high            numeric(18,4),
+  low             numeric(18,4),
+  close           numeric(18,4) NOT NULL,                   -- as traded (charts)
+  adj_close       numeric(18,4),                            -- split/dividend adjusted (returns)
+  volume          bigint,
+  source          text NOT NULL DEFAULT 'licensed_feed',    -- 'tiingo' for end-of-day bars from Tiingo
+  fetched_at      timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (instrument_id, trade_date)
 );
 

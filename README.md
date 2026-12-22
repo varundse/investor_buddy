@@ -7,7 +7,7 @@ Records **why** you bought each stock and checks that reason over time, across Z
 | `ui-mock/` | Clickable web UI mock (plain HTML/JS, in-memory mock data). Open `ui-mock/index.html`. See `ui-mock/README.md` |
 | `ui-mock-mobile/` | Earlier mobile mock |
 | `db/` | PostgreSQL schema (`db/schema.sql`). See `db/README.md` |
-| `server/` | Backend: portfolio CSV import into PostgreSQL, with an upload page. See `server/README.md` |
+| `server/` | Backend: portfolio CSV import and Tiingo market data into PostgreSQL, with upload and market-data pages. See `server/README.md` |
 
 ## Import your portfolio from a CSV
 
@@ -83,15 +83,70 @@ The first import for a broker is your opening portfolio. When you import again l
 only the differences are recorded as buys/sells, and each one becomes a "why did you buy/sell?" prompt.
 Importing the same file twice changes nothing.
 
+## Pull live stock prices from Tiingo
+
+Track US stocks and ETFs with real end-of-day prices from [Tiingo](https://www.tiingo.com/documentation/general/overview).
+They're saved in PostgreSQL and show up as cards on the Hub.
+
+### 1. Get a Tiingo API key
+
+Sign up at tiingo.com (the free plan works), then copy your token from **Account → API**.
+Keep it private: don't commit it or paste it into the browser.
+
+### 2. Start the server with the key
+
+```sh
+cd server
+export DATABASE_URL=postgres://localhost:5432/investor_buddy
+export TIINGO_API_KEY=<your Tiingo token>
+npm start
+```
+
+**Already loaded the schema before this feature?** Apply the migration once (it's safe to re-run):
+
+```sh
+psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql
+```
+
+Without `psql`, `npm run db:init -- --reset` works too, but it **erases all data** in schema `ib`.
+
+### 3. Add stocks
+
+1. Open **http://localhost:8080/market.html**, or click **📈 Market data** on the Hub.
+2. Type a ticker or company name (e.g. `AAPL` or `Apple`). Results appear when you stop typing; press Enter to search now.
+3. Choose how much history to pull the first time (1, 2, 5 or 10 years), then click **＋ Add**.
+   If search doesn't list a ticker you know, type it exactly and use **Add this ticker directly**.
+4. The stock appears under **Tracked stocks**, with its last close, day change, a 6-month mini chart and the stored history.
+
+### 4. See them on the Hub
+
+Open **http://localhost:8080/mock/index.html#/home**. Tracked stocks appear as **Watching** cards next to the mock portfolio,
+and the chart legend shows "N from Tiingo (end of day, <date>)". Click a card for the full stock page, where you can add notes and a thesis.
+A tracked stock you also hold through an import keeps its position, now with real prices.
+
+> The Hub reads the database only when opened through the server. Opened as a file or on GitHub Pages it shows mock data only.
+
+### 5. Keep prices up to date
+
+- **↻ Refresh** on a row, or **↻ Refresh all**, fetches only the days since the last fetch.
+- Tiingo publishes US closing prices around 5:30 PM New York time (about 4 AM IST), so refreshing once a day is enough.
+- **Remove**, or ✕ on the Hub card, takes the stock off your Hub. Its price history stays in the database, and adding it again is quick.
+
+**Limits:**
+- Tiingo covers **US-listed** stocks and ETFs only: NASDAQ, NYSE, NYSE Arca, NYSE American and Cboe. NSE/BSE, OTC and other non-US tickers are refused with a message.
+- The free plan limits requests per hour. Each add or refresh uses 2 requests per stock, and search results are cached for 10 minutes.
+  If you hit the limit, the page says so; wait and try again.
+- Prices are end of day, not intraday.
+
 ### Tests
 
 ```sh
 cd server
-npm test                                          # CSV rules
+npm test                                          # CSV rules + Tiingo client (fake Tiingo, no key needed)
 TEST_DATABASE_URL=postgres://localhost:5432/ib_test npm test   # + database/API tests
 ```
 
 `TEST_DATABASE_URL` must be a **throwaway** database: the tests drop and recreate schema `ib` in it
-(`createdb ib_test` first).
+(`createdb ib_test` first). The tests never call the real Tiingo API.
 
 > Sign-in is not built yet: the server acts as a single local dev user. Don't expose it to the internet.

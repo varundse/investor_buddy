@@ -5,7 +5,14 @@
 //   POST /api/imports/commit         same body + preview_token            -> applied; 409 if holdings changed since preview
 //   GET  /api/imports                recent imports
 //   GET  /api/holdings               current lots (all brokers)
-//   Static: /            -> public/ (import page)
+//   Market data (Tiingo end-of-day, needs TIINGO_API_KEY):
+//   GET  /api/market/status          { configured }
+//   GET  /api/market/search?q=       ticker/name search (US stocks + ETFs)
+//   POST /api/market/track           { ticker, years } -> pull history into price_candles, add to Hub
+//   POST /api/market/refresh         { ticker? }       -> fetch new days for one ticker or every tracked one
+//   POST /api/market/untrack         { ticker }        -> remove from Hub (price history is kept)
+//   GET  /api/market/tracked         Hub stocks with Tiingo data: quote + last ~420 daily closes
+//   Static: /            -> public/ (import page, market.html)
 //           /mock/...    -> ../ui-mock (shared stylesheet)
 //
 // AUTH IS A DEV STUB: every request acts as the user DEV_USER_EMAIL (created on start).
@@ -19,12 +26,14 @@ import { fileURLToPath } from 'node:url';
 import { createPool, withUser } from './db.js';
 import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
 import { plan, commit, StaleError } from './importer.js';
+import { createTiingo } from './tiingo.js';
+import { trackTicker, trackedForHub, untrack } from './market.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC = { '/mock/': join(here, '../../ui-mock'), '/': join(here, '../public') };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createServer({ pool, devUserEmail = process.env.DEV_USER_EMAIL || 'dev@investorbuddy.local' }) {
+export function createServer({ pool, tiingo = createTiingo(), devUserEmail = process.env.DEV_USER_EMAIL || 'dev@investorbuddy.local' }) {
   let devUserId = null;
   async function resolveUser() {
     if (devUserId) return devUserId;
@@ -106,6 +115,46 @@ export function createServer({ pool, devUserEmail = process.env.DEV_USER_EMAIL |
       send(res, 200, { holdings: r.rows });
     },
   };
+
+  Object.assign(routes, {
+    'GET /api/market/status': async (req, res) => send(res, 200, { configured: tiingo.configured, provider: 'Tiingo (end-of-day)' }),
+
+    'GET /api/market/search': async (req, res) => {
+      const q = new URL(req.url, 'http://x').searchParams.get('q') || '';
+      send(res, 200, { results: await tiingo.search(q) });
+    },
+
+    'POST /api/market/track': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      send(res, 200, { ok: true, ...(await trackTicker(pool, tiingo, userId, body.ticker, { years: body.years })) });
+    },
+
+    'POST /api/market/refresh': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      const tickers = body.ticker ? [body.ticker]
+        : (await withUser(pool, userId, (c) => trackedForHub(c, userId, { days: 1 }))).map((t) => t.symbol).slice(0, 25);
+      const results = [];
+      for (const t of tickers) { // sequential: Tiingo's free tier limits requests per hour
+        try { results.push({ ok: true, ...(await trackTicker(pool, tiingo, userId, t, { addToHub: false })) }); }
+        catch (e) { results.push({ ok: false, symbol: t, error: e.message }); if (e.status === 429) break; }
+      }
+      send(res, 200, { results });
+    },
+
+    'POST /api/market/untrack': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      const n = await withUser(pool, userId, (c) => untrack(c, userId, body.ticker || ''));
+      send(res, n ? 200 : 404, n ? { ok: true } : { ok: false, error: 'Not on your Hub.' });
+    },
+
+    'GET /api/market/tracked': async (req, res) => {
+      const userId = await resolveUser();
+      send(res, 200, { provider: 'Tiingo', tracked: await withUser(pool, userId, (c) => trackedForHub(c, userId)) });
+    },
+  });
 
   async function serveStatic(req, res, path) {
     for (const [prefix, dir] of Object.entries(STATIC)) {
