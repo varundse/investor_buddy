@@ -120,6 +120,36 @@ export async function createNote(client, userId, b) {
   return noteOut(r.rows[0]);
 }
 
+/** POST /api/notes/update { id, body?, intent?, stance? } — edit a note's text, Buy/Sell/FYI type or stance. */
+export async function updateNote(client, userId, b) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(b.id || ''))) throw new NoteError('Invalid note id.', 400);
+  const sets = [], vals = [b.id, userId];
+  const set = (col, v, cast) => { vals.push(v); sets.push(`${col} = $${vals.length}${cast || ''}`); };
+  if (b.body !== undefined) {
+    const body = typeof b.body === 'string' ? b.body.trim() : '';
+    if (!body) throw new NoteError('The note is empty.');
+    if (body.length > 5000) throw new NoteError('The note is longer than 5,000 characters.');
+    set('body', body);
+  }
+  if (b.intent !== undefined) {
+    const intent = b.intent == null || b.intent === '' ? null : String(b.intent).toLowerCase();
+    if (intent !== null && !INTENTS.includes(intent)) throw new NoteError(`intent must be one of ${INTENTS.join(', ')}.`);
+    set('intent', intent, '::note_intent');
+  }
+  if (b.stance !== undefined) {
+    if (!STANCES.includes(b.stance)) throw new NoteError(`stance must be one of ${STANCES.join(', ')}.`);
+    set('stance', b.stance, '::note_stance');
+  }
+  if (!sets.length) throw new NoteError('Nothing to change.', 400);
+  const r = await client.query(
+    `UPDATE notes n SET ${sets.join(', ')}, updated_at = now() FROM instruments i
+      WHERE n.id = $1 AND n.user_id = $2 AND i.id = n.instrument_id
+      RETURNING n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.intent::text AS intent, n.body, n.url,
+                n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at`, vals);
+  if (!r.rowCount) throw new NoteError('Note not found.', 404);
+  return noteOut(r.rows[0]);
+}
+
 /** DELETE-style: POST /api/notes/delete { id } */
 export async function deleteNote(client, userId, id) {
   if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) throw new NoteError('Invalid note id.', 400);

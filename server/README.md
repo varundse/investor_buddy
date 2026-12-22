@@ -79,6 +79,7 @@ The web app (`/mock/index.html` through this server) reads everything from these
 |---|---|---|
 | GET | `/api/hub` | `{ user, connections, holdings, trades, instruments, prices{SYM: {candles[{date, close}]}}, quotes, dashboard{hidden, watchlist}, notes, fx, market_data }`, in the same shape as `ui-mock/data.js`. Up to 1,900 closes (~7.5 years) per stock. `fx` is the latest `fx_rates` USDINR row, else `FX_USDINR` (default 88.4) |
 | POST | `/api/notes` | `{ symbol, exchange?, kind, stance, intent?, body, url?, anchor?: { date, price } }` → `201 { note }`. `intent`: buy, sell, fyi (or omitted). `kind`: text, link, screenshot, voice (screenshot/voice store the caption/transcript; no file upload yet). `stance`: strengthens, weakens, neutral. `422` invalid, `404` symbol not in `instruments` |
+| POST | `/api/notes/update` | `{ id, body?, intent?, stance? }` → `200 { note }` (only the fields sent change; `intent: null` clears it). `422` invalid, `404` not the user's note |
 | POST | `/api/notes/delete` | `{ id }` → `200`, or `404` if it isn't the user's note |
 
 Notes are stored with `thesis_id = NULL`; theses aren't in the database yet.

@@ -30,7 +30,7 @@ import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
 import { plan, commit, StaleError } from './importer.js';
 import { createTiingo } from './tiingo.js';
 import { trackTicker, trackedForHub, untrack } from './market.js';
-import { loadHub, createNote, deleteNote } from './hub.js';
+import { loadHub, createNote, updateNote, deleteNote } from './hub.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC = { '/mock/': join(here, '../../ui-mock'), '/': join(here, '../public') };
@@ -168,6 +168,12 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       const body = await readJSON(req);
       const userId = await resolveUser();
       send(res, 201, { ok: true, note: await withUser(pool, userId, (c) => createNote(c, userId, body)) });
+    },
+
+    'POST /api/notes/update': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      send(res, 200, { ok: true, note: await withUser(pool, userId, (c) => updateNote(c, userId, body)) });
     },
 
     'POST /api/notes/delete': async (req, res) => {

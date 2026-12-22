@@ -341,3 +341,9 @@ a.btn { text-decoration: none; }
 .tl-item.intent-buy:before { background: var(--green); }
 .tl-item.intent-sell:before { background: var(--red); }
 .tl-item.intent-fyi:before { background: var(--fyi); }
+/* ---- bubble: notes already on a day ---- */
+.bubble-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-height: 200px; overflow: auto; }
+.bubble-note { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.bubble-note .grow { min-width: 0; }
+.btn.danger { color: var(--red); padding-left: 0; }
+.chart .note-dot { cursor: pointer; }
