@@ -172,6 +172,12 @@ const App = (() => {
     event_feed: '<span class="pill app">Event feed</span>',
   };
   const RUNS_ON_TEXT = { kite_alert: 'Kite alert', price_watch: 'Investor Buddy price watch', scheduler: 'Investor Buddy scheduler', event_feed: 'Event feed' };
+  // What a chart note is about. Colours its dot on the chart (Buy green, Sell red, FYI blue) and shows as a tag.
+  const INTENTS = [['buy', 'Buy'], ['sell', 'Sell'], ['fyi', 'FYI']];
+  const INTENT_LABEL = Object.fromEntries(INTENTS);
+  const intentTag = (n) => (INTENT_LABEL[n.intent] ? `<span class="intent-tag ${n.intent}">${INTENT_LABEL[n.intent]}</span>` : '');
+  // right-hand side of a note: Buy / Sell / FYI tag, then the stance
+  const noteTags = (n) => `<span class="note-tags">${intentTag(n)}<span class="pill ${n.stance}">${n.stance}</span></span>`;
   const KIND_ICON = { text: '✎', link: '🔗', screenshot: '🖼', voice: '🎙' };
   const DECISION_LABEL = { hold: 'Hold', revise: 'Revise thesis', plan_to_sell: 'Plan to sell', snooze: 'Snooze', added: 'Added shares', trimmed: 'Trimmed', sold: 'Sold' };
   // Price triggers go to Kite only for NSE/BSE stocks with Zerodha connected; everything else uses Investor Buddy's price watch.
@@ -305,7 +311,8 @@ const App = (() => {
     }
     const noteAt = {};
     notesFor(sym).forEach((n) => { const i = idxOf(noteDate(n)); if (i >= 0) (noteAt[i] = noteAt[i] || []).push(n); });
-    const dots = Object.entries(noteAt).map(([i, ns]) => `<circle class="note-dot ${ns[0].stance}" cx="${x(+i)}" cy="${y(closes[+i])}" r="${detailed ? 5.5 : 4}"/>`).join('');
+    const dotCls = (ns) => { const withIntent = ns.find((n) => n.intent); return withIntent ? `intent ${withIntent.intent}` : ns[0].stance; };
+    const dots = Object.entries(noteAt).map(([i, ns]) => `<circle class="note-dot ${dotCls(ns)}" cx="${x(+i)}" cy="${y(closes[+i])}" r="${detailed ? 6 : 4.5}"/>`).join('');
 
     chartReg[cid] = { sym, pts, w, h, L, pw, x, y, avg: pos && pos.average_price, noteAt, ccy };
     return `<div class="chart" data-cid="${cid}" title="">
@@ -337,7 +344,7 @@ const App = (() => {
     const xd = el.querySelector('.xdot'); xd.setAttribute('cx', px); xd.setAttribute('cy', py); xd.style.display = '';
     const tip = el.querySelector('.tip');
     const vsAvg = c.avg ? ` · <span>${pct((p.close / c.avg - 1) * 100)} vs avg</span>` : '';
-    const notes = (c.noteAt[i] || []).map((n) => `<div style="margin-top:4px;opacity:.9">${tradesOnNoteDay(n).map((g) => `<b>${g.side === 'BUY' ? 'Bought' : 'Sold'} ${g.quantity}${g.avg != null ? ` @ ${money(g.avg, c.ccy)}` : ''}</b> · `).join('')}${KIND_ICON[n.kind]} ${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>`).join('');
+    const notes = (c.noteAt[i] || []).map((n) => `<div style="margin-top:4px;opacity:.9">${tradesOnNoteDay(n).map((g) => `<b>${g.side === 'BUY' ? 'Bought' : 'Sold'} ${g.quantity}${g.avg != null ? ` @ ${money(g.avg, c.ccy)}` : ''}</b> · `).join('')}${n.intent ? `<b>${INTENT_LABEL[n.intent]}</b> · ` : ''}${KIND_ICON[n.kind]} ${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>`).join('');
     tip.innerHTML = `${fmtDate(p.date)}<br><b>${money(p.close, c.ccy)}</b>${vsAvg}${notes}<div class="tip-hint">💭 Click to add a note here</div>`;
     tip.style.display = '';
     tip.style.left = `${Math.max(70, Math.min(r.width - 70, (px * r.width) / c.w))}px`;
@@ -359,7 +366,7 @@ const App = (() => {
     const py = r.top + (c.y(p.close) * r.height) / c.h + window.scrollY;
     document.querySelectorAll('.chart .pin').forEach((x) => { x.style.display = 'none'; });
     const pin = el.querySelector('.pin'); pin.setAttribute('cx', c.x(i)); pin.setAttribute('cy', c.y(p.close)); pin.style.display = '';
-    ui.bubble = { sym: c.sym, date: p.date, price: p.close, ccy: c.ccy, stance: 'neutral' };
+    ui.bubble = { sym: c.sym, date: p.date, price: p.close, ccy: c.ccy, stance: 'neutral', intent: 'fyi' };
     const th = thesisBySym(c.sym);
     const W = 320;
     const left = Math.max(12, Math.min(document.documentElement.clientWidth - W - 12, px - W / 2));
@@ -367,8 +374,10 @@ const App = (() => {
     $('#bubble').innerHTML = `<div class="bubble ${above ? 'above' : 'below'}" style="left:${left}px;top:${above ? py - 18 : py + 18}px;width:${W}px">
       <div class="bubble-tail" style="left:${px - left - 9}px"><i></i><i></i></div>
       <div class="row between"><b>💭 ${c.sym} · ${fmtDate(p.date)}</b><span class="meta num">${money(p.close, c.ccy)}</span></div>
+      <div class="intent-lbl">This note is about</div>
+      <div class="seg full intent-seg" role="radiogroup" aria-label="Note type">${INTENTS.map(([k, l]) => `<button class="${k} ${k === 'fyi' ? 'on' : ''}" role="radio" aria-checked="${k === 'fyi'}" onclick="App.bubbleIntent('${k}')">${l}</button>`).join('')}</div>
       <textarea id="bubble-text" placeholder="What are you thinking at this point?" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter')App.saveBubble()"></textarea>
-      ${th ? seg([['strengthens', '＋ Stronger'], ['neutral', 'Neutral'], ['weakens', '－ Weaker']], 'neutral', 'App.bubbleStance', true) : '<div class="meta">No thesis yet. The note is kept on this stock.</div>'}
+      ${th ? `<div class="stance-seg">${seg([['strengthens', '＋ Stronger'], ['neutral', 'Neutral'], ['weakens', '－ Weaker']], 'neutral', 'App.bubbleStance', true)}</div>` : '<div class="meta">No thesis yet. The note is kept on this stock.</div>'}
       <div class="row" style="justify-content:flex-end;margin-top:10px"><span class="meta grow">⌘↵ to save</span><button class="btn small secondary" onclick="App.closeBubble()">Cancel</button><button class="btn small primary" onclick="App.saveBubble()">Pin note</button></div>
     </div>`;
     setTimeout(() => { const t = $('#bubble-text'); if (t) t.focus(); }, 0);
@@ -385,7 +394,7 @@ const App = (() => {
   }, true);
   window.addEventListener('resize', () => ui.bubble && closeBubble());
 
-  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot"></i>Your note</span>' : ''}<span class="meta">${API ? (feed.symbols.size ? `Prices: Tiingo, end of day (latest close ${fmtDate(feed.asOf)})` : 'No prices stored yet') : 'Mock market-data feed'}</span>${extra}</div>`;
+  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot buy"></i>Buy note</span><span><i class="dot sell"></i>Sell note</span><span><i class="dot fyi"></i>FYI note</span><span><i class="dot"></i>Other note</span>' : ''}<span class="meta">${API ? (feed.symbols.size ? `Prices: Tiingo, end of day (latest close ${fmtDate(feed.asOf)})` : 'No prices stored yet') : 'Mock market-data feed'}</span>${extra}</div>`;
 
   // ---------- shared pieces ----------
   const triggerCard = (t, { showSymbol = false, actions = true } = {}) => {
@@ -825,7 +834,7 @@ const App = (() => {
         <div class="card"><h3 style="line-height:1.35;font-size:16px">${esc(th.summary)}</h3><p style="font-style:italic">“${esc(th.raw_reason)}”</p><div class="meta" style="margin-top:6px">Written ${fmtDate(th.created_at)} · ${th.horizon}</div></div>
         <div class="card"><h3>You said this would change your mind</h3><ul class="clean">${th.change_my_mind.map((a) => `<li><span>✕</span><span class="grow">${esc(a)}</span></li>`).join('')}</ul></div>
         <div class="section-title">Your notes since ${lastDecision ? 'your last decision' : 'then'} (${notesSince.length})</div>
-        ${notesSince.length ? notesSince.map((n) => `<div class="card"><div class="row between"><span class="meta">${KIND_ICON[n.kind]} ${fmtDate(n.created_at)}</span><span class="pill ${n.stance}">${n.stance}</span></div>${tradeTags(n) ? `<div class="trade-tags">${tradeTags(n)}</div>` : ''}<p style="color:var(--ink)">${esc(n.body)}</p></div>`).join('') : '<div class="meta">No notes.</div>'}
+        ${notesSince.length ? notesSince.map((n) => `<div class="card"><div class="row between"><span class="meta">${KIND_ICON[n.kind]} ${fmtDate(n.created_at)}</span>${noteTags(n)}</div>${tradeTags(n) ? `<div class="trade-tags">${tradeTags(n)}</div>` : ''}<p style="color:var(--ink)">${esc(n.body)}</p></div>`).join('') : '<div class="meta">No notes.</div>'}
         <div class="section-title">What changed</div>
         ${b ? briefBlock(b) : `<button class="btn secondary" onclick="App.generateBrief('${e.symbol}', true)">Generate brief ✦</button>`}
       </div><div class="sticky">${decisionPanel}</div></div>
@@ -986,8 +995,8 @@ const App = (() => {
   // GET /notes  -> every note, grouped per stock; newest first inside each stock
   const noteCard = (n, { showSymbol = false } = {}) => {
     const ccy = ccyOf(n.symbol);
-    return `<div class="tl-item ${n.stance}"><div class="card note-card">
-      <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span><span class="pill ${n.stance}">${n.stance}</span></div>
+    return `<div class="tl-item ${n.intent ? `intent-${n.intent}` : n.stance}"><div class="card note-card">
+      <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span>${noteTags(n)}</div>
       ${(() => { const t = tradeTags(n); return t ? `<div class="trade-tags">${t}</div>` : ''; })()}
       <p style="color:var(--ink)">${esc(n.body)}</p>${n.url ? `<div class="meta" style="margin-top:6px"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>` : ''}
       ${n.kind === 'screenshot' ? '<div style="margin-top:8px;height:90px;max-width:260px;border-radius:8px;background:repeating-linear-gradient(45deg,#eceef1,#eceef1 8px,#f6f7f9 8px,#f6f7f9 16px);display:grid;place-items:center" class="meta">screenshot</div>' : ''}
@@ -1382,14 +1391,19 @@ const App = (() => {
       afterNote(sym, trig, 'Note added', true);
     },
     // thought bubble pinned to a chart point
-    bubbleStance(v) { ui.bubble.stance = v; document.querySelectorAll('.bubble .seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('onclick').includes(`'${v}'`))); },
+    bubbleStance(v) { ui.bubble.stance = v; document.querySelectorAll('.bubble .stance-seg .seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('onclick').includes(`'${v}'`))); },
+    bubbleIntent(v) {
+      ui.bubble.intent = v;
+      document.querySelectorAll('.bubble .intent-seg button').forEach((b) => { const on = b.getAttribute('onclick').includes(`'${v}'`); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+      const t = $('#bubble-text'); if (t) t.focus();
+    },
     closeBubble,
     saveBubble() {
       const b = ui.bubble; const body = ($('#bubble-text') || {}).value || '';
       if (!body.trim()) return toast('Write something first');
-      const trig = addNote(b.sym, { kind: 'text', stance: b.stance, body: body.trim(), anchor: { date: b.date, price: b.price } });
+      const trig = addNote(b.sym, { kind: 'text', stance: b.stance, intent: b.intent, body: body.trim(), anchor: { date: b.date, price: b.price } });
       closeBubble();
-      afterNote(b.sym, trig, `💭 Note pinned to ${fmtDate(b.date)}`, true);
+      afterNote(b.sym, trig, `💭 ${INTENT_LABEL[b.intent]} note pinned to ${fmtDate(b.date)}`, true);
     },
 
     // ----- dashboard membership: PUT /dashboard -----
@@ -1522,7 +1536,7 @@ const App = (() => {
   function persistNote(note) {
     if (!API) return;
     const tmp = note.id;
-    api('/api/notes', { symbol: note.symbol, kind: note.kind, stance: note.stance, body: note.body, url: note.url, anchor: note.anchor })
+    api('/api/notes', { symbol: note.symbol, kind: note.kind, stance: note.stance, intent: note.intent || null, body: note.body, url: note.url, anchor: note.anchor })
       .then(({ note: saved }) => {
         Object.assign(note, { id: saved.id, created_at: saved.created_at });
         db.triggers.forEach((t) => { if (t.origin_note_id === tmp) t.origin_note_id = saved.id; });

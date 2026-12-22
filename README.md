@@ -135,7 +135,9 @@ If a stock has less history stored than its chart's range needs, a line above th
 
 **Notes are saved to the database.** A note added on the Hub or a stock page (the quick box, a point clicked on the chart, or
 **More…** for link and voice notes) is written to the `notes` table, including the date and price for notes pinned to the chart.
-They're there after a reload and on the **Notes** page. If saving fails, the note is removed again and a message says why.
+They're there after a reload and on the **Notes** page.
+When you pin a note on a chart, choose what it's about: **Buy**, **Sell** or **FYI** (the default). The note's dot on the chart is
+green for Buy, red for Sell and blue for FYI, and the note shows a Buy / Sell / FYI tag on the right in the stock's Notes tab and on the Notes page. If saving fails, the note is removed again and a message says why.
 Theses, triggers and the Inbox are not stored in the database yet; changes to them last until you reload.
 
 ### 5. Keep prices up to date

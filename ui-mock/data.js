@@ -193,6 +193,7 @@ window.MOCK = {
   // GET /notes?symbol=  — notes belong to a stock (and to its thesis once one exists).
   // anchor: optional { date, price } when the note was pinned to a point on the chart.
   // kind: text | link | screenshot | voice ; stance: strengthens | weakens | neutral
+  // intent (optional): buy | sell | fyi — picked when pinning a note on the chart; colours the chart dot and shows as a tag
   notes: [
     { id: 'n_01', thesis_id: 'th_hdfc', created_at: daysAgo(380), kind: 'text', stance: 'strengthens', body: 'Q2 call: management guided deposit growth ahead of loan growth from next year.' },
     { id: 'n_02', thesis_id: 'th_hdfc', created_at: daysAgo(90), kind: 'link', stance: 'strengthens', body: 'Analyst note on CASA ratio stabilising', url: 'https://example.com/hdfc-casa' },
@@ -200,25 +201,25 @@ window.MOCK = {
 
     { id: 'n_04', thesis_id: 'th_titan', created_at: daysAgo(200), kind: 'text', stance: 'strengthens', body: 'Visited 3 Tanishq stores during wedding season. Very busy, lots of first-time gold buyers.' },
     { id: 'n_05', thesis_id: 'th_titan', created_at: daysAgo(60), kind: 'screenshot', stance: 'weakens', body: 'Gold at record high, jewellery volumes down per industry data.' },
-    { id: 'n_06', thesis_id: 'th_titan', created_at: daysAgo(12), kind: 'voice', stance: 'neutral', body: 'Check again after Q3 results. If jewellery growth is under 10% I’ll rethink.' },
+    { id: 'n_06', thesis_id: 'th_titan', created_at: daysAgo(12), intent: 'fyi', kind: 'voice', stance: 'neutral', body: 'Check again after Q3 results. If jewellery growth is under 10% I’ll rethink.' },
 
     // written on days with trades -> shown with a Bought / Sold tag
-    { id: 'n_16', thesis_id: 'th_dmart', created_at: daysAgo(75), kind: 'text', stance: 'strengthens', body: 'Started a position after the post-results dip. Monthly-basket thesis still intact.' },
-    { id: 'n_17', thesis_id: 'th_polycab', created_at: daysAgo(60), kind: 'text', stance: 'neutral', body: 'Trimmed after the run-up. Position had grown too big for my comfort; thesis unchanged.' },
-    { id: 'n_18', thesis_id: 'th_polycab', created_at: daysAgo(130), kind: 'text', stance: 'strengthens', body: 'Bought in two lots today. Wires & cables order books look full.' },
-    { id: 'n_19', thesis_id: 'th_hdfc', created_at: daysAgo(5), kind: 'text', stance: 'strengthens', body: 'Added 10 more on the dip. Deposit growth numbers out this week look better than feared.' },
-    { id: 'n_20', thesis_id: 'th_asian', created_at: daysAgo(2), kind: 'text', stance: 'weakens', body: 'Sold half after it broke ₹2,450. New entrant is clearly winning dealers; keeping the rest until Q3 results.' },
+    { id: 'n_16', thesis_id: 'th_dmart', created_at: daysAgo(75), intent: 'buy', kind: 'text', stance: 'strengthens', body: 'Started a position after the post-results dip. Monthly-basket thesis still intact.' },
+    { id: 'n_17', thesis_id: 'th_polycab', created_at: daysAgo(60), intent: 'sell', kind: 'text', stance: 'neutral', body: 'Trimmed after the run-up. Position had grown too big for my comfort; thesis unchanged.' },
+    { id: 'n_18', thesis_id: 'th_polycab', created_at: daysAgo(130), intent: 'buy', kind: 'text', stance: 'strengthens', body: 'Bought in two lots today. Wires & cables order books look full.' },
+    { id: 'n_19', thesis_id: 'th_hdfc', created_at: daysAgo(5), intent: 'buy', kind: 'text', stance: 'strengthens', body: 'Added 10 more on the dip. Deposit growth numbers out this week look better than feared.' },
+    { id: 'n_20', thesis_id: 'th_asian', created_at: daysAgo(2), intent: 'sell', kind: 'text', stance: 'weakens', body: 'Sold half after it broke ₹2,450. New entrant is clearly winning dealers; keeping the rest until Q3 results.' },
     { id: 'n_07', thesis_id: 'th_polycab', created_at: daysAgo(100), kind: 'link', stance: 'strengthens', body: 'Budget: capex allocation up 11%', url: 'https://example.com/budget-capex' },
 
     { id: 'n_08', thesis_id: 'th_asian', created_at: daysAgo(160), kind: 'text', stance: 'weakens', body: 'New entrant offering dealers 2x margins in my city. Two local dealers switched.' },
     { id: 'n_09', thesis_id: 'th_asian', created_at: daysAgo(40), kind: 'link', stance: 'weakens', body: 'Q2: volume growth flat, gross margin compressed', url: 'https://example.com/asianpaint-q2' },
 
-    { id: 'n_11', thesis_id: 'th_msft', created_at: daysAgo(150), kind: 'text', stance: 'strengthens', body: 'Azure grew 33% last quarter. Bought 2 more on INDmoney.' },
+    { id: 'n_11', thesis_id: 'th_msft', created_at: daysAgo(150), intent: 'buy', kind: 'text', stance: 'strengthens', body: 'Azure grew 33% last quarter. Bought 2 more on INDmoney.' },
     { id: 'n_12', thesis_id: 'th_msft', created_at: daysAgo(45), kind: 'link', stance: 'weakens', body: 'Capex guidance raised again; FCF flat', url: 'https://example.com/msft-capex' },
-    { id: 'n_13', thesis_id: 'th_nvda', created_at: daysAgo(120), kind: 'text', stance: 'neutral', body: 'Would trim if it falls 25% from my average — means the AI trade has turned.' },
+    { id: 'n_13', thesis_id: 'th_nvda', created_at: daysAgo(120), intent: 'fyi', kind: 'text', stance: 'neutral', body: 'Would trim if it falls 25% from my average — means the AI trade has turned.' },
     { id: 'n_14', thesis_id: 'th_googl', created_at: daysAgo(60), kind: 'text', stance: 'strengthens', body: 'Search ad revenue +11%. AI Overviews not hurting clicks yet. Check again at next earnings.' },
     // A note on a watchlist stock (no thesis yet), pinned to a point on the chart
-    { id: 'n_15', thesis_id: null, symbol: 'INFY', created_at: daysAgo(12), kind: 'text', stance: 'neutral', body: 'Interesting near ₹1,500. Want to see if deal wins pick up before buying.', anchor: { date: daysAgo(12).slice(0, 10), price: 1548 } },
+    { id: 'n_15', thesis_id: null, symbol: 'INFY', created_at: daysAgo(12), intent: 'fyi', kind: 'text', stance: 'neutral', body: 'Interesting near ₹1,500. Want to see if deal wins pick up before buying.', anchor: { date: daysAgo(12).slice(0, 10), price: 1548 } },
     { id: 'n_10', thesis_id: 'th_dmart', created_at: daysAgo(30), kind: 'text', stance: 'neutral', body: 'Review in 6 months whether quick commerce is eating into monthly shopping.' },
   ],
 

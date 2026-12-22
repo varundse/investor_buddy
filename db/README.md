@@ -7,6 +7,7 @@ Everything lives in schema `ib`. Load with `psql -f schema.sql` (one transaction
 and `schema.sql` already includes them all. Apply with `npm run db:migrate` in `server/`:
 - `001_market_data.sql`: Tiingo exchanges and OHLCV/source columns on `price_candles`
 - `002_notes_without_attachments.sql`: screenshot/voice notes no longer require `attachment_key` (the app saves the caption or transcript before file upload exists)
+- `003_note_intent.sql`: `notes.intent` (`buy`, `sell`, `fyi`), picked when pinning a note on a chart
 
 ## Mock → tables
 
