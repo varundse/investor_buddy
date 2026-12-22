@@ -81,7 +81,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
 
   const routes = {
     'GET /api/imports/template.csv': async (req, res) =>
-      send(res, 200, TEMPLATE, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="investor_buddy_portfolio_template.csv"' }),
+      send(res, 200, TEMPLATE, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="investor_buddy_portfolio_template.csv"', 'cache-control': 'no-store' }),
 
     'POST /api/imports/preview': async (req, res) => {
       const { parsed, missingAsSold, fileName } = importInput(await readJSON(req));
@@ -234,7 +234,8 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       if (!file.startsWith(dir + sep)) return send(res, 403, 'Forbidden');
       try {
         const data = await readFile(file);
-        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+        // no-cache: the browser always checks for a newer page/script (avoids stale pages after an update)
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
         return res.end(data);
       } catch { return send(res, 404, 'Not found'); }
     }

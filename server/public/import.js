@@ -107,5 +107,13 @@
   ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
+  // Show the template the server actually serves, and warn if that server is older than this page.
+  fetch('/api/imports/template.csv', { cache: 'no-store' }).then((r) => r.text()).then((t) => {
+    $('tplPreview').textContent = t.trim();
+    const cols = t.split(/\r?\n/)[0].split(',');
+    if (!cols.includes('currency') || !cols.includes('exchange_rate')) {
+      $('tplWarn').innerHTML = '<div class="card errbox"><b>The server is running an older version.</b> Its template has no <code>currency</code> / <code>exchange_rate</code> columns. Stop it (Ctrl+C) and run <code>npm start</code> again in <code>server/</code>, then reload this page.</div>';
+    }
+  }).catch(() => { $('tplPreview').textContent = 'Couldn’t load the template.'; });
   IBProfile.ready.then(loadHoldings); // only after a profile is chosen: everything here is that profile's
 })();
