@@ -132,7 +132,9 @@ test('ETF on NYSE Arca works; non-US, no-data, unknown and invalid tickers are r
   const cn = await post(base, '/api/market/track', { ticker: '600519' });
   assert.equal(cn.status, 422); assert.match(cn.data.error, /SHG/);
   assert.equal((await post(base, '/api/market/track', { ticker: 'NEWCO' })).status, 404);
-  assert.equal((await post(base, '/api/market/track', { ticker: 'ZZZZ' })).status, 404);
+  const zz = await post(base, '/api/market/track', { ticker: 'ZZZZ' });
+  assert.equal(zz.status, 404);
+  assert.match(zz.data.error, /^ZZZZ: Ticker not found on Tiingo\. Did you mean AAPL \(Apple Inc\), APLD/); // suggestions from search
   assert.equal((await post(base, '/api/market/track', { ticker: '../../etc' })).status, 400);
   assert.equal((await q(`SELECT count(*)::int n FROM ib.instruments WHERE symbol IN ('600519', 'NEWCO', 'ZZZZ')`))[0].n, 0);
 });

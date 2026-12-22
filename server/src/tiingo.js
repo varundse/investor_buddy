@@ -39,7 +39,11 @@ export function createTiingo({ apiKey = process.env.TIINGO_API_KEY, fetchImpl = 
     let body; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
     if (res.ok) return body;
     const detail = (body && body.detail) || (typeof body === 'string' ? body.slice(0, 200) : '');
-    if (res.status === 404) throw new TiingoError('Ticker not found on Tiingo.', 404);
+    if (res.status === 404) {
+      // Logged without the token so a "not found" can be diagnosed from the server console.
+      console.warn(`Tiingo 404 for ${url.pathname}${detail ? `: ${detail}` : ''}`);
+      throw new TiingoError(`Ticker not found on Tiingo${detail && !/^not found\.?$/i.test(detail) ? ` (Tiingo said: ${detail})` : ''}.`, 404);
+    }
     if (res.status === 401 || res.status === 403) throw new TiingoError('Tiingo rejected the API key (check TIINGO_API_KEY).', 502);
     if (res.status === 429) throw new TiingoError('Tiingo rate limit reached. Try again later.', 429);
     throw new TiingoError(`Tiingo error ${res.status}${detail ? `: ${detail}` : ''}`, 502);
