@@ -17,18 +17,22 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
     () => client.query('SELECT id, name, email, base_currency::text AS base_currency FROM users WHERE id = $1', [userId]),
     () => client.query(`SELECT broker::text AS broker, method::text AS method, status::text AS status, account_id, session_expires_at, last_synced_at, stale_after_days
                     FROM broker_connections WHERE user_id = $1 ORDER BY broker`, [userId]),
-    () => client.query(`SELECT c.broker::text AS broker, i.currency::text AS currency, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.first_bought_on
+    () => client.query(`SELECT c.broker::text AS broker, i.currency::text AS currency, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.fx_rate, h.first_bought_on
                     FROM holdings h JOIN broker_connections c ON c.id = h.connection_id JOIN instruments i ON i.id = h.instrument_id
                    WHERE h.user_id = $1 ORDER BY i.symbol, c.broker`, [userId]),
     () => client.query(`SELECT t.id, i.symbol, c.broker::text AS broker, t.side::text AS side, t.quantity, t.price, t.price_is_estimate AS price_estimated, t.executed_at, t.source::text AS source
                     FROM trades t JOIN broker_connections c ON c.id = t.connection_id JOIN instruments i ON i.id = t.instrument_id
                    WHERE t.user_id = $1 ORDER BY t.executed_at`, [userId]),
     () => client.query(`SELECT i.symbol, d.state::text AS state, d.added_at FROM dashboard_items d JOIN instruments i ON i.id = d.instrument_id
-                   WHERE d.user_id = $1`, [userId]),
+                   WHERE d.user_id = $1 ORDER BY d.added_at, i.symbol`, [userId]),
     () => client.query(`SELECT n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.intent::text AS intent, n.body, n.url, n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at
                     FROM notes n JOIN instruments i ON i.id = n.instrument_id WHERE n.user_id = $1 ORDER BY n.created_at`, [userId]),
     () => client.query(`SELECT rate, as_of FROM fx_rates WHERE pair = 'USDINR' ORDER BY as_of DESC LIMIT 1`),
   ]);
+  // This profile's latest rupee rate: from its most recent import of an INR holding.
+  const mine = (await client.query(
+    `SELECT h.fx_rate AS rate, h.synced_at AS as_of FROM holdings h JOIN instruments i ON i.id = h.instrument_id
+      WHERE h.user_id = $1 AND i.currency = 'INR' AND h.fx_rate IS NOT NULL ORDER BY h.synced_at DESC LIMIT 1`, [userId])).rows[0];
 
   // Instruments the user touches: holdings, Hub list, notes.
   const insts = (await client.query(
@@ -61,7 +65,7 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
   return {
     user: user.rows[0] || { id: userId, name: 'You', email: null, base_currency: 'INR' },
     connections: conns.rows.map((c) => ({ ...c, name: BROKER[c.broker].name, markets: BROKER[c.broker].markets, price_alerts: BROKER[c.broker].price_alerts })),
-    holdings: lots.rows.map((h) => ({ ...h, quantity: num(h.quantity), average_price: num(h.average_price), first_bought_on: h.first_bought_on, thesis_id: null })),
+    holdings: lots.rows.map((h) => ({ ...h, quantity: num(h.quantity), average_price: num(h.average_price), fx_rate: num(h.fx_rate), first_bought_on: h.first_bought_on, thesis_id: null })),
     trades: trades.rows.map((t) => ({ ...t, quantity: num(t.quantity), price: num(t.price) })),
     instruments: insts.map(({ id, ...rest }) => rest),
     prices,
@@ -71,7 +75,9 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
       watchlist: dash.rows.filter((d) => d.state === 'watchlist').map((d) => ({ symbol: d.symbol, added_at: d.added_at })),
     },
     notes: notes.rows.map(noteOut),
-    fx: fx.rows[0] ? { USDINR: num(fx.rows[0].rate), as_of: fx.rows[0].as_of, source: 'fx_rates' } : { USDINR: defaultFx, as_of: null, source: 'default' },
+    // Rupees per US dollar used for today's value of INR holdings: your latest import, else the fx feed, else the default.
+    fx: mine ? { USDINR: num(mine.rate), as_of: mine.as_of, source: 'import' }
+      : fx.rows[0] ? { USDINR: num(fx.rows[0].rate), as_of: fx.rows[0].as_of, source: 'fx_rates' } : { USDINR: defaultFx, as_of: null, source: 'default' },
   };
 }
 
@@ -150,6 +156,21 @@ export async function updateNote(client, userId, b) {
                 n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at`, vals);
   if (!r.rowCount) throw new NoteError('Note not found.', 404);
   return noteOut(r.rows[0]);
+}
+
+/** POST /api/dashboard/add { symbol } — put a stock you already have (held, noted or tracked before) on your Hub.
+ *  New US stocks are added from Market data instead (that also fetches their prices). */
+export async function addToDashboard(client, userId, rawSymbol) {
+  const symbol = String(rawSymbol || '').trim().toUpperCase();
+  if (!symbol) throw new NoteError('symbol is required.');
+  const inst = (await client.query(
+    `SELECT i.id FROM instruments i WHERE i.symbol = $2
+      ORDER BY (i.id IN (SELECT instrument_id FROM holdings WHERE user_id = $1)) DESC, i.exchange LIMIT 1`, [userId, symbol])).rows[0];
+  if (!inst) throw new NoteError(`${symbol} isn't in the database. Import it or add it from Market data.`, 404);
+  await client.query(
+    `INSERT INTO dashboard_items (user_id, instrument_id, state) VALUES ($1, $2, 'watchlist')
+     ON CONFLICT (user_id, instrument_id) DO UPDATE SET state = 'watchlist'`, [userId, inst.id]);
+  return { symbol };
 }
 
 /** DELETE-style: POST /api/notes/delete { id } */

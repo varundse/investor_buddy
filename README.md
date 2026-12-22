@@ -64,11 +64,11 @@ Open **http://localhost:8080**. (Use `PORT=3000 npm start` for another port.)
 3. Copy each stock into the template, one row per stock per broker:
 
    ```csv
-   broker,symbol,exchange,quantity,average_price,first_bought_on,name
-   zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank
-   zerodha,TITAN,NSE,15,3280,,Titan Company
-   indmoney,MSFT,NASDAQ,2,438.00,2026-07-14,Microsoft
-   vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA
+   broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name
+   zerodha,HDFCBANK,NSE,40,1612.40,INR,84.10,2025-10-27,HDFC Bank
+   zerodha,TITAN,NSE,15,3280,INR,85.60,,Titan Company
+   indmoney,MSFT,NASDAQ,2,438.00,USD,1,2026-07-14,Microsoft
+   vested,NVDA,NASDAQ,12.5,121.50,USD,1,,NVIDIA
    ```
 
    - `broker`: `zerodha`, `indmoney` or `vested`
@@ -76,6 +76,9 @@ Open **http://localhost:8080**. (Use `PORT=3000 npm start` for another port.)
    - `exchange`: `NSE`, `BSE`, `NASDAQ` or `NYSE` (Zerodha → NSE/BSE, Vested → US, INDmoney → either)
    - `quantity`: shares held (whole shares for Indian stocks; fractions allowed for US)
    - `average_price`: your average buy price per share, ₹ for Indian and $ for US stocks, **without** the currency symbol
+   - `currency`: the currency of `average_price`: `INR` for NSE/BSE stocks, `USD` for US stocks
+   - `exchange_rate`: **rupees per 1 US dollar** when you bought (e.g. `84.10`), used to show your totals in dollars.
+     For `USD` rows use `1` or leave it blank. A rate below 1 (dollars per rupee) is rejected with a hint.
    - `first_bought_on` *(optional)*: `YYYY-MM-DD`
    - `name` *(optional)*: company name
 
@@ -95,6 +98,16 @@ avoid that). Brokers you leave out of the file are not touched, so you can impor
 The first import for a broker is your opening portfolio. When you import again later (e.g. monthly),
 only the differences are recorded as buys/sells, and each one becomes a "why did you buy/sell?" prompt.
 Importing the same file twice changes nothing.
+
+Files in the older format (without `currency` and `exchange_rate`) are rejected with "missing column(s)". Add the two columns.
+
+**Importing doesn't put stocks on the Hub.** Only stocks you add appear there: click **＋ Add stock** on the Hub and pick from
+**Your holdings**, or add a new US stock on Market data.
+
+**Invested and Current value** on the Hub are in **US dollars** and cover all your holdings, whether or not they're on the Hub:
+- **Invested**: each holding's cost converted at the `exchange_rate` from your import (USD holdings as they are).
+- **Current value**: today's price × shares, with rupee holdings converted at your latest imported rate. A holding with
+  no live price (NSE/BSE: Tiingo covers only US stocks) counts at its cost, and the Hub names it.
 
 ## Pull live stock prices from Tiingo
 
@@ -133,11 +146,13 @@ This applies `db/migrations/*.sql` (001: market data, 002: notes). The server pr
 
 ### 4. See them on the Hub
 
-Open **http://localhost:8080/mock/index.html#/home**. Through the server the Hub shows **only your data from PostgreSQL**:
-imported holdings and tracked stocks (as **Watching** cards), with no mock data. Until you import or track something it shows
-"Your Hub is empty" with links to both pages. The sidebar shows **DATABASE**; **↻ Reload from database** fetches it again.
+Open **http://localhost:8080/mock/index.html#/home**. Through the server the Hub shows **only your data from PostgreSQL**, with no mock data.
+Stocks you add on Market data go on the Hub, and so do holdings you add with **＋ Add stock**. Imported holdings that you haven't
+added stay off it, but still count in the totals. Until something is on the Hub it says "Your Hub is empty", with the next step.
+The sidebar shows **DATABASE**; **↻ Reload from database** fetches it again.
 
-A tracked stock you also hold keeps its position, with real prices. NSE/BSE holdings show "No prices stored" (Tiingo is US only).
+A stock on the Hub that you also hold shows your position, with real prices. NSE/BSE holdings show "No prices stored" (Tiingo is US only).
+**✕** on a card takes it off the Hub. Your holding and notes stay.
 
 > Opened as a file or on GitHub Pages, `ui-mock/index.html` is the self-contained mock (marked **MOCK DATA**) and nothing is saved.
 

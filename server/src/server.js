@@ -32,7 +32,7 @@ import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
 import { plan, commit, StaleError } from './importer.js';
 import { createTiingo } from './tiingo.js';
 import { trackTicker, trackedForHub, untrack } from './market.js';
-import { loadHub, createNote, updateNote, deleteNote } from './hub.js';
+import { loadHub, createNote, updateNote, deleteNote, addToDashboard } from './hub.js';
 import { cookieProfile, selectCookie, clearCookie, getProfile, listProfiles, createProfile, renameProfile, deleteProfile, ProfileError } from './profiles.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -203,6 +203,13 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       const body = await readJSON(req);
       const userId = await resolveUser(req);
       send(res, 201, { ok: true, note: await withUser(pool, userId, (c) => createNote(c, userId, body)) });
+    },
+
+    // Hub membership: only stocks added explicitly are on the Hub (holdings are not added automatically).
+    'POST /api/dashboard/add': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser(req);
+      send(res, 200, { ok: true, ...(await withUser(pool, userId, (c) => addToDashboard(c, userId, body.symbol))) });
     },
 
     'POST /api/notes/update': async (req, res) => {

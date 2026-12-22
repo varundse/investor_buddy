@@ -26,7 +26,7 @@ after(async () => { if (skip) return; server.close(); await pool.end(); });
 
 const post = async (path, body) => { const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, data: await r.json() }; };
 const get = async (path) => (await fetch(base + path)).json();
-const H = 'broker,symbol,exchange,quantity,average_price,first_bought_on,name\n';
+const H = 'broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name\n';
 async function importFile(csv, opts = {}) {
   const p = await post('/api/imports/preview', { file_name: 'f.csv', csv, ...opts });
   assert.equal(p.status, 200, JSON.stringify(p.data));
@@ -38,7 +38,7 @@ const lots = async () => (await get('/api/holdings')).holdings.map((h) => `${h.b
 const q = (sql, args) => pool.query(sql, args).then((r) => r.rows);
 
 test('first import is a baseline: holdings + trades, no prompts', { skip }, async () => {
-  const csv = H + 'zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank\nzerodha,TITAN,NSE,10,3155,,Titan\nvested,NVDA,NASDAQ,12.5,121.5,,NVIDIA\n';
+  const csv = H + 'zerodha,HDFCBANK,NSE,40,1612.40,INR,85,2025-10-27,HDFC Bank\nzerodha,TITAN,NSE,10,3155,INR,85,,Titan\nvested,NVDA,NASDAQ,12.5,121.5,USD,1,,NVIDIA\n';
   const { preview, result } = await importFile(csv);
   assert.deepEqual(preview.brokers.map((b) => [b.broker, b.baseline, b.creates_connection, b.summary.new]), [['zerodha', true, true, 2], ['vested', true, true, 1]]);
   assert.deepEqual(result.brokers.map((b) => [b.trades, b.prompts]), [[2, 0], [1, 0]]);
@@ -52,7 +52,7 @@ test('second import diffs: more (implied price), fewer (quote price), sold, new,
   await q(`INSERT INTO ib.quotes SELECT id, 1700, 1690, now() FROM ib.instruments WHERE symbol = 'HDFCBANK'`);
   // HDFCBANK 40 -> 30 (sell 10 @ quote 1700); TITAN 10@3155 -> 15@3280 (buy 5 @ implied 3530); NVDA untouched (vested not in file);
   // new INFY; zerodha DMART absent before -> new. Then a later file drops TITAN -> sold.
-  const csv = H + 'zerodha,HDFCBANK,NSE,30,1612.40,,\nzerodha,TITAN,NSE,15,3280,,\nzerodha,INFY,NSE,3,1540,,Infosys\n';
+  const csv = H + 'zerodha,HDFCBANK,NSE,30,1612.40,INR,85,,\nzerodha,TITAN,NSE,15,3280,INR,85,,\nzerodha,INFY,NSE,3,1540,INR,85,,Infosys\n';
   const { preview, result } = await importFile(csv);
   const z = preview.brokers[0];
   const by = Object.fromEntries(z.changes.map((c) => [c.symbol, c]));
@@ -69,7 +69,7 @@ test('second import diffs: more (implied price), fewer (quote price), sold, new,
 });
 
 test('missing stock: sold by default, kept when missing_as_sold = false; avg-only change records no trade', { skip }, async () => {
-  const csv = H + 'zerodha,HDFCBANK,NSE,30,1600,,\nzerodha,INFY,NSE,3,1540,,\n'; // TITAN missing, HDFCBANK avg changed
+  const csv = H + 'zerodha,HDFCBANK,NSE,30,1600,INR,85,,\nzerodha,INFY,NSE,3,1540,INR,85,,\n'; // TITAN missing, HDFCBANK avg changed
   const kept = await post('/api/imports/preview', { csv, missing_as_sold: false });
   assert.deepEqual(kept.data.brokers[0].summary, { new: 0, more: 0, fewer: 0, sold: 0, kept: 1, average_changed: 1, unchanged: 1 });
   const { result } = await importFile(csv);
@@ -81,18 +81,18 @@ test('missing stock: sold by default, kept when missing_as_sold = false; avg-onl
 
 test('validation errors return 422 and write nothing', { skip }, async () => {
   const before = await lots();
-  const r = await post('/api/imports/preview', { csv: H + 'zerodha,INFY,NASDAQ,3,1540,,\n' });
+  const r = await post('/api/imports/preview', { csv: H + 'zerodha,INFY,NASDAQ,3,1540,USD,1,,\n' });
   assert.equal(r.status, 422);
   assert.equal(r.data.errors[0].column, 'exchange');
-  const c = await post('/api/imports/commit', { csv: H + 'zerodha,INFY,NASDAQ,3,1540,,\n', preview_token: 'x' });
+  const c = await post('/api/imports/commit', { csv: H + 'zerodha,INFY,NASDAQ,3,1540,USD,1,,\n', preview_token: 'x' });
   assert.equal(c.status, 422);
   assert.deepEqual(await lots(), before);
 });
 
 test('stale preview is refused with 409; missing token 400', { skip }, async () => {
-  const csv = H + 'vested,NVDA,NASDAQ,20,130,,\n';
+  const csv = H + 'vested,NVDA,NASDAQ,20,130,USD,1,,\n';
   const p = await post('/api/imports/preview', { csv });
-  await importFile(H + 'vested,NVDA,NASDAQ,13,122,,\n'); // someone else changes holdings in between
+  await importFile(H + 'vested,NVDA,NASDAQ,13,122,USD,1,,\n'); // someone else changes holdings in between
   const c = await post('/api/imports/commit', { csv, preview_token: p.data.preview_token });
   assert.equal(c.status, 409);
   assert.equal((await post('/api/imports/commit', { csv })).status, 400);
@@ -101,7 +101,7 @@ test('stale preview is refused with 409; missing token 400', { skip }, async () 
 
 test('re-importing the same file changes nothing', { skip }, async () => {
   const n = async () => (await q('SELECT count(*)::int n FROM ib.trades'))[0].n;
-  const csv = H + 'vested,NVDA,NASDAQ,13,122,,\n';
+  const csv = H + 'vested,NVDA,NASDAQ,13,122,USD,1,,\n';
   const before = await n();
   const { preview } = await importFile(csv);
   assert.deepEqual(preview.brokers[0].summary.unchanged, 1);

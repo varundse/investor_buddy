@@ -55,7 +55,9 @@ const App = (() => {
   };
   const stamp = () => (API ? new Date() : NOW).toISOString(); // mock mode keeps its fixed clock
   const inDays = (n) => new Date(NOW.getTime() + n * 86400000).toISOString();
-  const toINR = (n, ccy) => (ccy === 'USD' ? n * db.fx.USDINR : n);
+  // Units of a currency per 1 US dollar: today's (latest known) rate, and the rate a lot was bought at (from the import).
+  const rateNow = (ccy) => (ccy === 'USD' ? 1 : db.fx.USDINR);
+  const lotRate = (h) => (h.currency === 'USD' ? 1 : h.fx_rate || db.fx.USDINR);
 
   // ---------- brokers & positions ----------
   const BROKERS = {
@@ -101,8 +103,8 @@ const App = (() => {
     const map = new Map();
     db.holdings.filter((h) => live(h.broker)).forEach((h) => {
       let p = map.get(h.symbol);
-      if (!p) { p = { symbol: h.symbol, exchange: h.exchange, market: marketOf(h.exchange), currency: h.currency, lots: [], quantity: 0, cost: 0, first_bought_on: h.first_bought_on, thesis_id: h.thesis_id }; map.set(h.symbol, p); }
-      p.lots.push(h); p.quantity += h.quantity; p.cost += h.quantity * h.average_price;
+      if (!p) { p = { symbol: h.symbol, exchange: h.exchange, market: marketOf(h.exchange), currency: h.currency, lots: [], quantity: 0, cost: 0, costUSD: 0, first_bought_on: h.first_bought_on, thesis_id: h.thesis_id }; map.set(h.symbol, p); }
+      p.lots.push(h); p.quantity += h.quantity; p.cost += h.quantity * h.average_price; p.costUSD += (h.quantity * h.average_price) / lotRate(h);
       if (h.first_bought_on < p.first_bought_on) p.first_bought_on = h.first_bought_on;
       p.thesis_id = p.thesis_id || h.thesis_id;
     });
@@ -111,16 +113,16 @@ const App = (() => {
   const inst = (sym) => db.instruments.find((i) => i.symbol === sym) || { symbol: sym, name: sym, exchange: 'NASDAQ', currency: 'USD' };
   const instMarket = (sym) => marketOf((position(sym) || inst(sym)).exchange);
   const isWatched = (sym) => db.dashboard.watchlist.some((w) => w.symbol === sym);
-  const isHidden = (sym) => db.dashboard.hidden.includes(sym);
-  // Dashboard items: holdings (unless hidden) + watchlist stocks you don't hold (GET /dashboard)
-  function tracked({ includeHidden = false } = {}) {
+  // The Hub shows only the stocks you added (GET /dashboard). Holdings are not added automatically;
+  // a held stock on the Hub shows its position.
+  function tracked() {
     const ps = positions();
-    const items = ps.filter((p) => includeHidden || !isHidden(p.symbol)).map((p) => ({ ...p, held: true }));
-    db.dashboard.watchlist.filter((w) => !ps.some((p) => p.symbol === w.symbol)).forEach((w) => {
+    return db.dashboard.watchlist.map((w) => {
+      const p = ps.find((x) => x.symbol === w.symbol);
+      if (p) return { ...p, held: true, added_at: w.added_at };
       const i = inst(w.symbol);
-      items.push({ symbol: w.symbol, exchange: i.exchange, market: marketOf(i.exchange), currency: i.currency, lots: [], quantity: 0, held: false, added_at: w.added_at });
+      return { symbol: w.symbol, exchange: i.exchange, market: marketOf(i.exchange), currency: i.currency, lots: [], quantity: 0, held: false, added_at: w.added_at };
     });
-    return items;
   }
   const position = (sym) => positions().find((p) => p.symbol === sym);
   const ccyOf = (sym) => (position(sym) || {}).currency || (db.quotes[sym] || {}).currency || inst(sym).currency || 'INR';
@@ -521,26 +523,32 @@ const App = (() => {
     if (API && hub.error) return `<div class="page"><div class="pagehead"><div><h1>Hub</h1></div></div><div class="card errbox"><h3>Couldn’t load your Hub</h3><p>${esc(hub.error)}</p><button class="btn secondary" onclick="App.reload()">Try again</button></div></div>`;
     const inbox = unreviewed();
     const all = positions();
-    let invested = 0, value = 0, day = 0, prev = 0, usValue = 0, usUSD = 0;
-    all.forEach((p) => { const q = quote(p.symbol); if (!q) return; const f = (n) => toINR(n, p.currency);
-      invested += f(p.cost); value += f(q.value); day += f(q.day * p.quantity); prev += f(q.prev_close * p.quantity);
-      if (p.market === 'US') { usValue += f(q.value); usUSD += q.value; } });
+    // Totals in US dollars over the whole portfolio (every holding, whether or not it is on the Hub).
+    // Invested: each lot at its import exchange rate. Current value: today's price at today's rate;
+    // holdings with no live price (e.g. NSE/BSE, which Tiingo doesn't cover) count at cost so both totals cover the same stocks.
+    let invested = 0, value = 0;
+    const unpriced = [];
+    all.forEach((p) => {
+      invested += p.costUSD;
+      const q = quote(p.symbol);
+      if (q) value += q.value / rateNow(p.currency); else { value += p.costUSD; unpriced.push(p.symbol); }
+    });
     const pnl = value - invested;
-    const active = db.triggers.filter((t) => t.status === 'active').length;
-    const proposed = db.triggers.filter((t) => t.status === 'proposed').length;
+    const pnlPct = invested ? (pnl / invested) * 100 : 0;
+    const hasINR = all.some((p) => p.currency === 'INR');
     const needs = (p) => { const th = p.thesis_id && thesisById(p.thesis_id); return p.held && (!th || th.status !== 'intact'); };
-    const attention = all.filter((p) => needs({ ...p, held: true }));
-    const items = tracked({ includeHidden: ui.filter === 'hidden' });
-    const hiddenCount = db.dashboard.hidden.filter((h) => position(h)).length;
+    const items = tracked(); // only the stocks added to the Hub
+    const attention = items.filter(needs);
+    const offHub = all.filter((p) => !isWatched(p.symbol));
 
     const list = items.filter((p) => {
       const th = thesisBySym(p.symbol);
       if (ui.market !== 'all' && p.market !== ui.market) return false;
       if (ui.broker !== 'all' && !p.lots.some((l) => l.broker === ui.broker)) return false;
-      if (ui.filter === 'hidden') return isHidden(p.symbol);
       if (ui.filter === 'attention') return needs(p);
       if (ui.filter === 'nothesis') return !th || th.status === 'closed';
       if (ui.filter === 'watch') return !p.held;
+      if (ui.filter === 'held') return p.held;
       return true;
     });
 
@@ -548,59 +556,60 @@ const App = (() => {
       const th = thesisBySym(p.symbol);
       const open = th && th.status !== 'closed' ? th : null;
       const q = quote(p.symbol);
-      const hidden = isHidden(p.symbol);
       return `<div class="card tap stock-card" onclick="App.openStock('${p.symbol}')">
-        ${hidden ? `<button class="card-x show" title="Show on Hub" onclick="event.stopPropagation();App.unhide('${p.symbol}')">↺ Show</button>`
-          : `<button class="card-x" title="Remove from Hub" aria-label="Remove ${p.symbol} from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}
+        <button class="card-x" title="Remove from Hub" aria-label="Remove ${p.symbol} from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>
         <div class="head"><span class="sym">${p.symbol}</span><span class="meta">${p.exchange}${p.held ? ` · ${p.quantity} sh` : ''}</span><span class="grow"></span>
           ${!p.held ? '<span class="pill app">Watching</span>' : ''}
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
         ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? `on ${fmtDate((db.prices[p.symbol].candles.at(-1) || {}).date)}` : 'today'}</span><span class="grow"></span>
-          ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : '<div class="px meta">No quote</div>'}
+          ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : `<div class="px meta">No live price${p.held ? ` · cost ${money0(p.costUSD, 'USD')}` : ''}</div>`}
         ${(db.prices[p.symbol] || {}).candles?.length > 1 ? `${rangeControl(`hub:${p.symbol}`, { small: true })}${historyNotice(`hub:${p.symbol}`)}` : ''}
         ${chart(p.symbol, { ...rangeOf(`hub:${p.symbol}`), w: 560, h: 220 })}
       </div>`;
     };
 
-    const table = `<table class="tbl"><thead><tr><th>Stock</th><th>Broker</th><th>Thesis</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Price</th><th class="r">Today</th><th class="r">P&amp;L</th><th class="r">Value (₹)</th><th>Next trigger</th><th></th></tr></thead><tbody>
+    const table = `<table class="tbl"><thead><tr><th>Stock</th><th>Broker</th><th>Thesis</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Price</th><th class="r">Today</th><th class="r">P&amp;L</th><th class="r">Value ($)</th><th>Next trigger</th><th></th></tr></thead><tbody>
       ${list.map((p) => { const th = thesisBySym(p.symbol); const open = th && th.status !== 'closed' ? th : null; const q = quote(p.symbol); const nx = open && nextTrigger(open.id);
         return `<tr class="tap" onclick="App.openStock('${p.symbol}')"><td><b>${p.symbol}</b><div class="meta">${p.exchange}</div></td><td>${p.held ? p.lots.map((l) => brokerPill(l.broker)).join(' ') : '<span class="pill app">Watching</span>'}</td>
         <td>${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : '<span class="pill proposed">No thesis</span>'}</td>
         <td class="r">${p.held ? p.quantity : '—'}</td><td class="r">${p.held ? money(p.average_price, p.currency) : '—'}</td><td class="r">${q ? money(q.ltp, p.currency) : '—'}</td><td class="r ${q ? cls(q.day) : ''}">${q ? `${arrow(q.day)} ${pct(q.dayPct)}` : '—'}</td>
-        <td class="r ${q && p.held ? cls(q.pnl) : ''}">${q && p.held ? `${signed(q.pnl, p.currency)} (${pct(q.pnlPct)})` : '—'}</td><td class="r">${q && p.held ? inr0(toINR(q.value, p.currency)) : '—'}</td><td class="meta">${nx ? `${esc(nx.t.label)} ${rel(nx.at)}` : '—'}</td>
-        <td class="r"><button class="btn ghost small" onclick="event.stopPropagation();App.openNote('${p.symbol}')">+ Note</button>${isHidden(p.symbol) ? `<button class="btn ghost small" onclick="event.stopPropagation();App.unhide('${p.symbol}')">Show</button>` : `<button class="btn ghost small" title="Remove from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button>`}</td></tr>`; }).join('')}
+        <td class="r ${q && p.held ? cls(q.pnl) : ''}">${q && p.held ? `${signed(q.pnl, p.currency)} (${pct(q.pnlPct)})` : '—'}</td><td class="r">${p.held ? (q ? money0(q.value / rateNow(p.currency), 'USD') : `<span class="meta" title="No live price: at cost">${money0(p.costUSD, 'USD')}*</span>`) : '—'}</td><td class="meta">${nx ? `${esc(nx.t.label)} ${rel(nx.at)}` : '—'}</td>
+        <td class="r"><button class="btn ghost small" onclick="event.stopPropagation();App.openNote('${p.symbol}')">+ Note</button><button class="btn ghost small" title="Remove from Hub" onclick="event.stopPropagation();App.removeFromDashboard('${p.symbol}')">✕</button></td></tr>`; }).join('')}
       </tbody></table>`;
 
+    const fxText = !hasINR ? '' : db.fx.source === 'import' ? `₹${db.fx.USDINR} per $ from your latest import`
+      : db.fx.as_of ? `₹${db.fx.USDINR} per $ (${API ? 'fx_rates' : 'FX feed'}, ${rel(db.fx.as_of)})` : `₹${db.fx.USDINR} per $ (default; set FX_USDINR on the server)`;
+    const kpis = all.length ? `<div class="kpis">
+        <div class="kpi"><div class="lbl">Invested</div><div class="val">${money0(invested, 'USD')}</div><div class="sub">${all.length} holding${all.length === 1 ? '' : 's'}</div></div>
+        <div class="kpi"><div class="lbl">Current value</div><div class="val">${money0(value, 'USD')}</div><div class="sub ${cls(pnl)}">${signed(pnl, 'USD')} (${pct(pnlPct)})</div></div>
+        <div class="kpi ${inbox.length ? 'tap fired' : ''}" ${inbox.length ? `onclick="App.go('#/inbox')"` : ''}><div class="lbl">Triggers fired</div><div class="val">${inbox.length}</div>
+          <div class="sub">${inbox.length ? `${inbox.map((e) => e.symbol).join(', ')} · review ›` : 'Nothing to review'}</div></div>
+      </div>
+      <div class="meta" style="margin:-10px 2px 16px">In US dollars, for all your holdings (not only those on the Hub).${hasINR ? ` Rupee holdings: invested at the exchange rate in your import${API ? '' : ' (or today’s rate)'}, current value at ${fxText}.` : ''}${unpriced.length ? ` ${unpriced.length === 1 ? `${unpriced[0]} has` : `${unpriced.length} holdings have`} no live price and ${unpriced.length === 1 ? 'is' : 'are'} counted at cost${unpriced.length > 1 ? ` (${unpriced.slice(0, 6).join(', ')}${unpriced.length > 6 ? '…' : ''})` : ''}.` : ''}</div>` : '';
+
     const brokerOpts = [['all', 'All brokers'], ...db.connections.filter((c) => c.status !== 'disconnected').map((c) => [c.broker, BROKERS[c.broker].name])];
+    const emptyHub = !items.length;
     return `<div class="page">
       <div class="pagehead"><div><h1>Hub</h1></div>
         <div class="actions">${API ? '<a class="btn secondary" href="/">⤒ Import portfolio CSV</a><a class="btn secondary" href="/market.html">📈 Market data</a>'
           : `<button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button>`}<button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
-      ${API && !tracked({ includeHidden: true }).length ? `<div class="card onboard"><h3>Your Hub is empty</h3>
-        <p>Nothing is in the database for you yet. Two ways to fill it:</p>
-        <ol><li><a href="/"><b>Import your portfolio</b></a> from a CSV (Zerodha, INDmoney, Vested holdings in the template format).</li>
-        <li><a href="/market.html"><b>Add US stocks</b></a> on the Market data page to pull their prices from Tiingo${hub.marketData ? '' : ' (start the server with <code>TIINGO_API_KEY</code> set)'}.</li></ol>
-        <button class="btn ghost small" onclick="App.reload()">↻ Reload</button></div>` : ''}
-      ${API && !tracked({ includeHidden: true }).length ? '' : `
-
-
-      <div class="kpis">
-        <div class="kpi"><div class="lbl">Invested</div><div class="val">${inr0(invested)}</div></div>
-        <div class="kpi"><div class="lbl">Current value</div><div class="val">${inr0(value)}</div></div>
-        <div class="kpi ${inbox.length ? 'tap fired' : ''}" ${inbox.length ? `onclick="App.go('#/inbox')"` : ''}><div class="lbl">Triggers fired</div><div class="val">${inbox.length}</div>
-          <div class="sub">${inbox.length ? `${inbox.map((e) => e.symbol).join(', ')} · review ›` : 'Nothing to review'}</div></div>
-      </div>
-      <div class="meta" style="margin:-10px 2px 16px">Totals in INR. US holdings converted at ${inr(db.fx.USDINR)} per $ (${db.fx.as_of ? `${API ? 'fx_rates' : 'licensed FX feed'}, ${rel(db.fx.as_of)}` : 'fixed rate; set FX_USDINR on the server to change it'}).</div>
-
+      ${kpis}
+      ${emptyHub ? `<div class="card onboard"><h3>Your Hub is empty</h3>
+        ${all.length ? `<p>You have ${all.length} holding${all.length === 1 ? '' : 's'}${API ? ' in the database' : ''}. Only stocks you add appear on the Hub, so choose the ones you want to follow.</p>
+          <button class="btn primary" onclick="App.openAddStock()">＋ Add from your holdings</button>`
+        : `<p>Nothing is in the database for you yet. Two ways to fill it:</p>
+        <ol><li><a href="/"><b>Import your portfolio</b></a> from a CSV, then add the holdings you want to follow to the Hub.</li>
+        <li><a href="/market.html"><b>Add US stocks</b></a> on the Market data page to pull their prices from Tiingo${hub.marketData ? '' : ' (start the server with <code>TIINGO_API_KEY</code> set)'}.</li></ol>`}
+        ${API ? '<button class="btn ghost small" onclick="App.reload()">↻ Reload</button>' : ''}</div>` : `
       <div class="toolbar">
-        ${seg([['all', `All (${tracked().length})`], ['attention', `Needs attention (${attention.length})`], ['nothesis', 'No thesis'], ['watch', `Watching (${tracked().filter((p) => !p.held).length})`], ...(hiddenCount ? [['hidden', `Hidden (${hiddenCount})`]] : [])], ui.filter, 'App.setFilter')}
+        ${seg([['all', `All (${items.length})`], ['held', `Held (${items.filter((p) => p.held).length})`], ['attention', `Needs attention (${attention.length})`], ['nothesis', 'No thesis'], ['watch', `Watching (${items.filter((p) => !p.held).length})`]], ui.filter, 'App.setFilter')}
         ${seg([['all', 'All markets'], ['IN', 'India'], ['US', 'US']], ui.market, 'App.setMarket')}
         <select style="width:auto" onchange="App.setBroker(this.value)">${brokerOpts.map(([k, l]) => `<option value="${k}" ${ui.broker === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <span class="spacer"></span>
         ${seg([['grid', '▦ Charts'], ['table', '☰ Table']], ui.view, 'App.setView')}
       </div>
-      ${ui.filter === 'hidden' ? '<div class="meta" style="margin:0 2px 10px">Hidden stocks are still synced from your broker and still count in the totals above. They just don’t get a card on the Hub.</div>' : ''}
-      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? `<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">${API ? 'Search US stocks and ETFs on the Market data page (Tiingo).' : 'Search India and US stocks.'} You don’t need to own it.</div></button>` : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}`}
+      ${offHub.length ? `<div class="meta" style="margin:0 2px 10px">${offHub.length} of your holdings ${offHub.length === 1 ? 'isn’t' : 'aren’t'} on the Hub. <a href="javascript:void 0" onclick="App.openAddStock()">Add holdings</a></div>` : ''}
+      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? `<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">${API ? 'Pick from your holdings, or find a new US stock on Market data.' : 'Pick from your holdings, or search India and US stocks.'} You don’t need to own it.</div></button>` : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}`}
     </div>`;
   };
 
@@ -718,11 +727,11 @@ const App = (() => {
         ${p.lots.map((l) => `<li><span class="grow">${brokerPill(l.broker)}<div class="meta" style="margin-top:4px">${l.quantity} sh @ ${money(l.average_price, ccy)} · since ${fmtDate(l.first_bought_on)}</div></span><span class="num">${q ? money0(l.quantity * q.ltp, ccy) : ''}</span></li>`).join('')}
         <li><span class="grow">Total quantity</span><span class="num">${p.quantity}</span></li>
         <li><span class="grow">Average price</span><span class="num">${money(p.average_price, ccy)}</span></li>
-        ${q ? `<li><span class="grow">Current value</span><span class="num">${money0(q.value, ccy)}${ccy === 'USD' ? `<div class="meta">≈ ${inr0(toINR(q.value, ccy))}</div>` : ''}</span></li>
+        ${q ? `<li><span class="grow">Current value</span><span class="num">${money0(q.value, ccy)}${ccy !== 'USD' ? `<div class="meta">≈ ${money0(q.value / rateNow(ccy), 'USD')}</div>` : ''}</span></li>
         <li><span class="grow">Unrealised P&amp;L</span><span class="num ${cls(q.pnl)}">${signed(q.pnl, ccy)} (${pct(q.pnlPct)})</span></li>` : ''}
       </ul><div class="notice">Holdings from ${p.lots.map((l) => `${BROKERS[l.broker].name} (${conn(l.broker).method === 'manual_upload' ? `upload, ${rel(conn(l.broker).last_synced_at)}` : 'API'})`).join(', ')}. ${API ? 'Price from Tiingo (end of day).' : 'Price from licensed feed.'}</div></div>`
       : `<div class="card"><h3>Position</h3><p>${th0 && th0.status === 'closed' ? 'You no longer hold this stock. The thesis is kept for your records.' : `You don’t hold ${sym}.${w ? ` On your watchlist since ${fmtDate(w.added_at)}.` : ''}`}</p></div>`;
-    const onDash = (p && !isHidden(sym)) || isWatched(sym);
+    const onDash = isWatched(sym);
 
     return `<div class="page">
       <div class="crumb"><a href="#/home">Hub</a> / ${sym}</div>
@@ -1190,10 +1199,10 @@ const App = (() => {
         <label class="lbl">What would change my mind</label><textarea id="rv-cm">${esc(th.change_my_mind.join('\n'))}</textarea>
         <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn secondary" onclick="App.closeModal()">Cancel</button><button class="btn primary" onclick="App.saveRevision('${m.sym}')">Save revision</button></div>`;
     } else if (m.kind === 'addstock') {
-      html = `<h2>Add a stock to your Hub</h2><div class="meta">Stocks you hold are added automatically. Add any other stock to watch it, take notes and write a thesis before you buy.</div>
+      html = `<h2>Add a stock to your Hub</h2><div class="meta">Only the stocks you add appear on the Hub, including ones you hold. Add a holding to follow it, or any other stock to watch it before you buy.</div>
         <input type="text" id="as-q" style="margin-top:14px" placeholder="Search by symbol or name, e.g. INFY, Apple" value="${esc(m.q)}" oninput="App.searchStocks(this.value)">
         <div id="as-results" class="as-results">${addStockResults(m.q)}</div>
-        <div class="row" style="justify-content:space-between;margin-top:12px"><span class="meta">Mock list · real search covers NSE, BSE, NASDAQ, NYSE</span><button class="btn secondary" onclick="App.closeModal()">Done</button></div>`;
+        <div class="row" style="justify-content:space-between;margin-top:12px"><span class="meta">${API ? 'New US stock? <a href="/market.html">Find it on Market data →</a> (pulls its prices from Tiingo)' : 'Mock list · real search covers NSE, BSE, NASDAQ, NYSE'}</span><button class="btn secondary" onclick="App.closeModal()">Done</button></div>`;
     } else if (m.kind === 'proposal') {
       const t = db.triggers.find((x) => x.id === m.tid);
       html = `<div class="ai-tag">✦ AI SUGGESTS A TRIGGER FROM YOUR NOTE</div><div style="margin-top:12px">${triggerCard(t, { actions: false })}</div>
@@ -1500,31 +1509,31 @@ const App = (() => {
     },
 
     // ----- dashboard membership: PUT /dashboard -----
-    openAddStock() { if (API) { location.href = '/market.html'; return; } ui.modal = { kind: 'addstock', q: '' }; renderModal(); setTimeout(() => { const i = $('#as-q'); if (i) i.focus(); }, 0); },
+    // Server mode: holdings and stocks already in the database are added here; new US stocks come from Market data.
+    openAddStock() { ui.modal = { kind: 'addstock', q: '' }; renderModal(); setTimeout(() => { const i = $('#as-q'); if (i) i.focus(); }, 0); },
     searchStocks(v) { ui.modal.q = v; $('#as-results').innerHTML = addStockResults(v); },
-    addToDashboard(sym) {
-      if (position(sym)) db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym);
-      else if (!isWatched(sym)) db.dashboard.watchlist.push({ symbol: sym, added_at: NOW.toISOString() });
+    // POST /api/dashboard/add { symbol }
+    addToDashboard(sym, silent) {
+      if (isWatched(sym)) return;
+      const w = { symbol: sym, added_at: stamp() };
+      db.dashboard.watchlist.push(w);
       if (ui.modal && ui.modal.kind === 'addstock') $('#as-results').innerHTML = addStockResults(ui.modal.q);
-      render(); toast(`${sym} added to your Hub`, () => { actions.removeFromDashboard(sym, true); });
+      render();
+      if (!silent) toast(`${sym} added to your Hub`, () => { actions.removeFromDashboard(sym, true); });
+      if (API) api('/api/dashboard/add', { symbol: sym }).catch((e) => {
+        db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x !== w); render(); toast(`${sym} not added: ${esc(e.message)}`);
+      });
     },
+    // POST /api/market/untrack { ticker }: takes it off the Hub; holdings, notes and prices are kept
     removeFromDashboard(sym, silent) {
-      if (position(sym)) {
-        if (!isHidden(sym)) db.dashboard.hidden.push(sym);
-        render();
-        if (!silent) toast(`${sym} removed from the Hub. It’s still synced from ${position(sym).lots.map((l) => BROKERS[l.broker].name).join(' and ')}.`, () => actions.unhide(sym, true));
-      } else {
-        const w = db.dashboard.watchlist.find((x) => x.symbol === sym);
-        db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x.symbol !== sym);
-        const wasLive = isLive(sym);
-        if (wasLive) liveCall('/api/market/untrack', { ticker: sym });
-        render();
-        if (!silent) toast(`${sym} removed from the Hub. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => {
-          db.dashboard.watchlist.push(w); if (wasLive) liveCall('/api/market/track', { ticker: sym }); render();
-        });
-      }
+      if (!isWatched(sym)) return;
+      db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x.symbol !== sym);
+      if (API) liveCall('/api/market/untrack', { ticker: sym });
+      render();
+      const p = position(sym);
+      if (!silent) toast(`${sym} removed from the Hub.${p ? ` You still hold it (${p.lots.map((l) => BROKERS[l.broker].name).join(' and ')}).` : ''} Notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`,
+        () => actions.addToDashboard(sym, true));
     },
-    unhide(sym, silent) { db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym); if (ui.filter === 'hidden' && !db.dashboard.hidden.length) ui.filter = 'all'; render(); if (!silent) toast(`${sym} is back on the Hub`); },
     undo() { const f = undoFn; undoFn = null; document.querySelectorAll('.toast').forEach((t) => t.remove()); if (f) f(); },
     openNewTrigger(sym) { ui.modal = { kind: 'trigger', sym, type: 'pct_move', direction: 'down', percent: 15, level: '', days: 90, event: 'results' }; renderModal(); },
     ntType(v) { ui.modal.type = v; renderModal(); },
@@ -1668,18 +1677,21 @@ const App = (() => {
     if (trig) showModal({ kind: 'proposal', tid: trig.id }, target);
     else { ui.modal = null; if (target) go(target); else render(); toast(msg); }
   }
+  // Add-stock list: your holdings not on the Hub first, then other stocks (mock list, or stocks already in the database).
   function addStockResults(q) {
     const t = q.trim().toLowerCase();
-    const list = db.instruments.filter((i) => !t || i.symbol.toLowerCase().includes(t) || i.name.toLowerCase().includes(t));
-    if (!list.length) return `<div class="empty">No match for “${esc(q)}” in the mock list.</div>`;
-    return list.map((i) => {
-      const held = position(i.symbol);
-      const on = (held && !isHidden(i.symbol)) || isWatched(i.symbol);
-      const btn = on ? '<span class="meta">On Hub ✓</span>'
-        : `<button class="btn small ${held ? 'secondary' : 'primary'}" onclick="App.addToDashboard('${i.symbol}')">${held ? 'Show again' : '＋ Add'}</button>`;
-      return `<div class="as-row"><div class="grow"><b>${i.symbol}</b> <span class="meta">${esc(i.name)}</span>
-        <div class="meta">${i.exchange} · ${marketOf(i.exchange) === 'IN' ? 'India' : 'US'}${held ? ` · you hold ${held.quantity}` : ''}</div></div>${btn}</div>`;
-    }).join('');
+    const match = (sym, name) => !t || sym.toLowerCase().includes(t) || String(name || '').toLowerCase().includes(t);
+    const held = positions().filter((p) => match(p.symbol, inst(p.symbol).name));
+    const others = db.instruments.filter((i) => !position(i.symbol) && match(i.symbol, i.name));
+    const row = (sym, name, exchange, sub, isHeld) => {
+      const btn = isWatched(sym) ? '<span class="meta">On Hub ✓</span>' : `<button class="btn small ${isHeld ? 'primary' : 'secondary'}" onclick="App.addToDashboard('${esc(sym)}')">＋ Add</button>`;
+      return `<div class="as-row"><div class="grow"><b>${esc(sym)}</b> <span class="meta">${esc(name || '')}</span><div class="meta">${esc(exchange)} · ${marketOf(exchange) === 'IN' ? 'India' : 'US'}${sub}</div></div>${btn}</div>`;
+    };
+    const parts = [];
+    if (held.length) parts.push(`<div class="as-group">Your holdings</div>` + held.map((p) => row(p.symbol, inst(p.symbol).name, p.exchange, ` · you hold ${p.quantity} (${p.lots.map((l) => BROKERS[l.broker].name).join(', ')})`, true)).join(''));
+    if (others.length) parts.push(`<div class="as-group">${API ? 'Other stocks in your account' : 'Other stocks'}</div>` + others.map((i) => row(i.symbol, i.name, i.exchange, '', false)).join(''));
+    if (!parts.length) return `<div class="empty">No match for “${esc(q)}”.${API ? ' New US stocks are added on <a href="/market.html">Market data</a>.' : ''}</div>`;
+    return parts.join('');
   }
 
   // Mock of the AI step that turns a note into a trigger proposal.

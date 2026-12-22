@@ -26,10 +26,10 @@ Anyone can pick any profile, so replace `resolveUser()` in `src/server.js` with 
 ## CSV format (fixed)
 
 ```csv
-broker,symbol,exchange,quantity,average_price,first_bought_on,name
-zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank
-indmoney,MSFT,NASDAQ,2,438.00,2026-07-14,Microsoft
-vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA
+broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name
+zerodha,HDFCBANK,NSE,40,1612.40,INR,84.10,2025-10-27,HDFC Bank
+indmoney,MSFT,NASDAQ,2,438.00,USD,1,2026-07-14,Microsoft
+vested,NVDA,NASDAQ,12.5,121.50,USD,,,NVIDIA
 ```
 
 | Column | Required | Rules |
@@ -39,6 +39,8 @@ vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA
 | `exchange` | yes | `NSE`, `BSE`, `NASDAQ`, `NYSE`. Zerodha: NSE/BSE only. Vested: US only. INDmoney: either |
 | `quantity` | yes | > 0. Whole shares for NSE/BSE; up to 6 decimals for US |
 | `average_price` | yes | ≥ 0, in the stock's currency (₹ for NSE/BSE, $ for US), no currency symbol, ≤ 4 decimals. `1,612.40` is accepted |
+| `currency` | yes | `INR` or `USD`; must match the exchange (NSE/BSE → INR, US → USD) |
+| `exchange_rate` | yes for INR | Units of `currency` per 1 USD when bought, e.g. `84.10` (INR: 20–500, ≤ 6 decimals). USD: `1` or blank. Stored as `holdings.fx_rate` |
 | `first_bought_on` | no | `YYYY-MM-DD`, not in the future |
 | `name` | no | Company name, used when the stock isn't in `instruments` yet |
 
@@ -91,8 +93,9 @@ The web app (`/mock/index.html` through this server) reads everything from these
 
 | Method | Path | Body → response |
 |---|---|---|
-| GET | `/api/hub` | `{ user, connections, holdings, trades, instruments, prices{SYM: {candles[{date, close}]}}, quotes, dashboard{hidden, watchlist}, notes, fx, market_data }`, in the same shape as `ui-mock/data.js`. Up to 1,900 closes (~7.5 years) per stock. `fx` is the latest `fx_rates` USDINR row, else `FX_USDINR` (default 88.4) |
+| GET | `/api/hub` | `{ user, connections, holdings, trades, instruments, prices{SYM: {candles[{date, close}]}}, quotes, dashboard{hidden, watchlist}, notes, fx, market_data }`, in the same shape as `ui-mock/data.js`. Up to 1,900 closes (~7.5 years) per stock. Holdings include `fx_rate` (from the import). `fx.USDINR` is the profile's latest imported INR rate (`source: "import"`), else the latest `fx_rates` row, else `FX_USDINR` (default 88.4) |
 | POST | `/api/notes` | `{ symbol, exchange?, kind, stance, intent?, body, url?, anchor?: { date, price } }` → `201 { note }`. `intent`: buy, sell, fyi (or omitted). `kind`: text, link, screenshot, voice (screenshot/voice store the caption/transcript; no file upload yet). `stance`: strengthens, weakens, neutral. `422` invalid, `404` symbol not in `instruments` |
+| POST | `/api/dashboard/add` | `{ symbol }` → puts a stock already in the database (e.g. a holding) on the Hub. Holdings are **not** on the Hub until added. `404` unknown symbol. Remove with `/api/market/untrack` |
 | POST | `/api/notes/update` | `{ id, body?, intent?, stance? }` → `200 { note }` (only the fields sent change; `intent: null` clears it). `422` invalid, `404` not the user's note |
 | POST | `/api/notes/delete` | `{ id }` → `200`, or `404` if it isn't the user's note |
 

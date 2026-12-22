@@ -26,6 +26,8 @@
           <tr><td><code>exchange</code></td><td><span class="pill neutral">required</span></td><td><code>NSE</code>, <code>BSE</code>, <code>NASDAQ</code> or <code>NYSE</code></td><td>NSE</td></tr>
           <tr><td><code>quantity</code></td><td><span class="pill neutral">required</span></td><td>Shares held. Whole shares for India; fractions allowed for US</td><td>40, 12.5</td></tr>
           <tr><td><code>average_price</code></td><td><span class="pill neutral">required</span></td><td>Average buy price per share in the stock's currency (₹ for NSE/BSE, $ for US), no symbol</td><td>1612.40</td></tr>
+          <tr><td><code>currency</code></td><td><span class="pill neutral">required</span></td><td>Currency of <code>average_price</code>: <code>INR</code> for NSE/BSE, <code>USD</code> for US stocks</td><td>INR</td></tr>
+          <tr><td><code>exchange_rate</code></td><td><span class="pill neutral">required</span></td><td>Rupees per 1 US dollar when you bought (used to show totals in $). For USD rows: <code>1</code> or blank</td><td>84.10</td></tr>
           <tr><td><code>first_bought_on</code></td><td><span class="pill none">optional</span></td><td>Date of first purchase, <code>YYYY-MM-DD</code></td><td>2025-10-27</td></tr>
           <tr><td><code>name</code></td><td><span class="pill none">optional</span></td><td>Company name (used if the stock is new to Investor Buddy)</td><td>HDFC Bank</td></tr>
         </tbody>
