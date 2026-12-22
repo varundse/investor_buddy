@@ -347,3 +347,15 @@ a.btn { text-decoration: none; }
 .bubble-note .grow { min-width: 0; }
 .btn.danger { color: var(--red); padding-left: 0; }
 .chart .note-dot { cursor: pointer; }
+.profile-slot { margin: -6px 0 16px; } .profile-slot .ibp-chip { width: 100%; }
+/* ---- edit a note in the notes list ---- */
+.note-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.note-card .note-edit { padding: 2px 6px; font-size: 12px; }
+.note-card.editing { border-color: #c9d6f5; box-shadow: 0 0 0 3px #eef3fd; }
+.note-card.editing textarea { margin: 10px 0 0; min-height: 80px; width: 100%; box-sizing: border-box; }
+.note-card .intent-seg button { padding: 4px 14px; font-size: 12px; }
+.note-card .intent-seg button.on.buy { background: var(--green-soft); color: var(--green); }
+.note-card .intent-seg button.on.sell { background: var(--red-soft); color: var(--red); }
+.note-card .intent-seg button.on.fyi { background: var(--fyi-soft); color: var(--fyi); }
+.note-card .intent-lbl { font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 10px 0 4px; }
+.note-card .stance-seg { margin-top: 8px; }

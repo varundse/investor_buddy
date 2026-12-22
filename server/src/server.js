@@ -17,8 +17,10 @@
 //   Static: /            -> public/ (import page, market.html)
 //           /mock/...    -> ../ui-mock (shared stylesheet)
 //
-// AUTH IS A DEV STUB: every request acts as the user DEV_USER_EMAIL (created on start).
-// Replace resolveUser() with the real session lookup (POST /auth/google | /auth/email).
+// PROFILES, NO LOGIN: the browser picks a profile (GET/POST /api/profiles…), kept in the ib_profile cookie,
+// and every request runs as that user. No profile selected -> 401 { code: 'no_profile' } and the UI shows the picker.
+// DEV_USER_EMAIL (optional) is a fallback user for requests without a profile, e.g. curl scripts and tests.
+// Before going online, replace resolveUser() with a real session lookup: anyone can pick any profile.
 
 import http from 'node:http';
 import { createHash } from 'node:crypto';
@@ -31,14 +33,19 @@ import { plan, commit, StaleError } from './importer.js';
 import { createTiingo } from './tiingo.js';
 import { trackTicker, trackedForHub, untrack } from './market.js';
 import { loadHub, createNote, updateNote, deleteNote } from './hub.js';
+import { cookieProfile, selectCookie, clearCookie, getProfile, listProfiles, createProfile, renameProfile, deleteProfile, ProfileError } from './profiles.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC = { '/mock/': join(here, '../../ui-mock'), '/': join(here, '../public') };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createServer({ pool, tiingo = createTiingo(), devUserEmail = process.env.DEV_USER_EMAIL || 'dev@investorbuddy.local' }) {
+export function createServer({ pool, tiingo = createTiingo(), devUserEmail = process.env.DEV_USER_EMAIL || null }) {
   let devUserId = null;
-  async function resolveUser() {
+  // The selected profile (cookie), else the DEV_USER_EMAIL fallback, else 401 so the UI asks "Who's using…?".
+  async function resolveUser(req) {
+    const picked = req && cookieProfile(req);
+    if (picked && (await getProfile(pool, picked))) return picked;
+    if (!devUserEmail) throw new ProfileError(picked ? 'That profile no longer exists. Choose a profile.' : 'Choose a profile first.', 401, 'no_profile');
     if (devUserId) return devUserId;
     const r = await pool.query(
       `INSERT INTO users (name, email) VALUES ('Dev user', $1)
@@ -79,7 +86,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
     'POST /api/imports/preview': async (req, res) => {
       const { parsed, missingAsSold, fileName } = importInput(await readJSON(req));
       if (parsed.errors.length) return send(res, 422, { ok: false, file_name: fileName, errors: parsed.errors, valid_rows: parsed.rows.length });
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const p = await withUser(pool, userId, (c) => plan(c, userId, parsed, { missingAsSold }));
       send(res, 200, { ok: true, file_name: fileName, rows: parsed.rows.length, missing_as_sold: missingAsSold, ...p });
     },
@@ -89,7 +96,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       const { parsed, missingAsSold, fileName, fileSha } = importInput(body);
       if (parsed.errors.length) return send(res, 422, { ok: false, errors: parsed.errors });
       if (!body.preview_token) return send(res, 400, { ok: false, error: 'preview_token is required: preview the file first.' });
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       try {
         const r = await withUser(pool, userId, (c) => commit(c, userId, parsed, { fileName, fileSha, missingAsSold, previewToken: body.preview_token }));
         send(res, 200, { ok: true, ...r });
@@ -100,7 +107,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
     },
 
     'GET /api/imports': async (req, res) => {
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const r = await withUser(pool, userId, (c) => c.query(
         `SELECT u.id, u.batch_id, c.broker, u.file_name, u.committed_at, jsonb_array_length(u.parsed_rows) AS rows,
                 (SELECT count(*) FROM trades t WHERE t.upload_id = u.id)::int AS trades
@@ -110,7 +117,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
     },
 
     'GET /api/holdings': async (req, res) => {
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const r = await withUser(pool, userId, (c) => c.query(
         `SELECT c.broker, i.symbol, i.exchange, i.name, i.currency, h.quantity, h.average_price, h.first_bought_on, h.synced_at
            FROM holdings h JOIN broker_connections c ON c.id = h.connection_id JOIN instruments i ON i.id = h.instrument_id
@@ -118,6 +125,34 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       send(res, 200, { holdings: r.rows });
     },
   };
+
+  // ----- profiles -----
+  Object.assign(routes, {
+    'GET /api/profiles': async (req, res) => {
+      const picked = cookieProfile(req);
+      const profiles = await listProfiles(pool);
+      send(res, 200, { profiles, current: profiles.some((p) => p.id === picked) ? picked : null });
+    },
+    'POST /api/profiles': async (req, res) => {
+      const p = await createProfile(pool, (await readJSON(req)).name);
+      send(res, 201, { ok: true, profile: p }, { 'set-cookie': selectCookie(p.id) }); // a new profile is selected
+    },
+    'POST /api/profiles/select': async (req, res) => {
+      const p = await getProfile(pool, (await readJSON(req)).id);
+      if (!p) return send(res, 404, { ok: false, error: 'Profile not found.' });
+      send(res, 200, { ok: true, profile: p }, { 'set-cookie': selectCookie(p.id) });
+    },
+    'POST /api/profiles/rename': async (req, res) => {
+      const b = await readJSON(req);
+      send(res, 200, { ok: true, profile: await renameProfile(pool, b.id, b.name) });
+    },
+    'POST /api/profiles/delete': async (req, res) => {
+      const b = await readJSON(req);
+      await deleteProfile(pool, b.id);
+      send(res, 200, { ok: true }, cookieProfile(req) === b.id ? { 'set-cookie': clearCookie() } : {});
+    },
+    'POST /api/profiles/leave': async (req, res) => send(res, 200, { ok: true }, { 'set-cookie': clearCookie() }),
+  });
 
   Object.assign(routes, {
     'GET /api/market/status': async (req, res) => send(res, 200, { configured: tiingo.configured, provider: 'Tiingo (end-of-day)' }),
@@ -129,13 +164,13 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
 
     'POST /api/market/track': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       send(res, 200, { ok: true, ...(await trackTicker(pool, tiingo, userId, body.ticker, { years: body.years })) });
     },
 
     'POST /api/market/refresh': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const tickers = body.ticker ? [body.ticker]
         : (await withUser(pool, userId, (c) => trackedForHub(c, userId, { days: 1 }))).map((t) => t.symbol).slice(0, 25);
       const results = [];
@@ -148,37 +183,37 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
 
     'POST /api/market/untrack': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const n = await withUser(pool, userId, (c) => untrack(c, userId, body.ticker || ''));
       send(res, n ? 200 : 404, n ? { ok: true } : { ok: false, error: 'Not on your Hub.' });
     },
 
     'GET /api/market/tracked': async (req, res) => {
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       send(res, 200, { provider: 'Tiingo', tracked: await withUser(pool, userId, (c) => trackedForHub(c, userId)) });
     },
 
     // Hub data (holdings, prices, notes) in the shape the web app uses. No mock data.
     'GET /api/hub': async (req, res) => {
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       send(res, 200, { ok: true, market_data: tiingo.configured, ...(await withUser(pool, userId, (c) => loadHub(c, userId))) });
     },
 
     'POST /api/notes': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       send(res, 201, { ok: true, note: await withUser(pool, userId, (c) => createNote(c, userId, body)) });
     },
 
     'POST /api/notes/update': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       send(res, 200, { ok: true, note: await withUser(pool, userId, (c) => updateNote(c, userId, body)) });
     },
 
     'POST /api/notes/delete': async (req, res) => {
       const body = await readJSON(req);
-      const userId = await resolveUser();
+      const userId = await resolveUser(req);
       const n = await withUser(pool, userId, (c) => deleteNote(c, userId, body.id));
       send(res, n ? 200 : 404, n ? { ok: true } : { ok: false, error: 'Note not found.' });
     },
@@ -208,7 +243,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       if (req.method !== 'GET') return send(res, 405, 'Method not allowed');
       return await serveStatic(req, res, path);
     } catch (e) {
-      if (e.status) return send(res, e.status, { ok: false, error: e.message });
+      if (e.status) return send(res, e.status, { ok: false, error: e.message, ...(e instanceof ProfileError && e.code ? { code: e.code } : {}) });
       const setup = explainDbError(e);
       if (setup) { console.error('database:', setup); return send(res, 503, { ok: false, error: setup }); }
       console.error(e);

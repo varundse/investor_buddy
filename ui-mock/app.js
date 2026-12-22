@@ -464,9 +464,10 @@ const App = (() => {
     const item = (key, ic, label, badge) => `<a href="#/${key}" class="${active === key ? 'on' : ''}"><span class="ic">${ic}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
     return `<aside class="side">
       <div class="brandmark"><div class="logo">IB</div>Investor Buddy</div>
+      ${API && window.IBProfile && window.IBProfile.current ? `<div class="profile-slot">${window.IBProfile.chipHTML()}</div>` : ''}
       <nav>${item('home', '▦', 'Hub')}${item('notes', '💭', 'Notes')}${item('triggers', '⚑', 'Triggers', proposed)}${item('inbox', '✉', 'Inbox', n)}${item('brokers', '⇄', 'Brokers', brokerAlert ? '!' : '')}${item('account', '◉', 'Account')}</nav>
       <div class="foot">
-        <div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>
+        ${API ? '' : `<div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>`}
         ${db.connections.map((c) => `<div>${connLine(c)}</div>`).join('')}
         <div>USD at ${inr(db.fx.USDINR)}</div>
         ${API ? `<div style="margin-top:10px"><span class="liveflag">DATABASE</span></div>
@@ -1032,13 +1033,30 @@ const App = (() => {
   // GET /notes  -> every note, grouped per stock; newest first inside each stock
   const noteCard = (n, { showSymbol = false } = {}) => {
     const ccy = ccyOf(n.symbol);
+    if (ui.noteEdit && ui.noteEdit.id === n.id) return noteEditor(n, ccy);
     return `<div class="tl-item ${n.intent ? `intent-${n.intent}` : n.stance}"><div class="card note-card">
-      <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span>${noteTags(n)}</div>
+      <div class="row between"><span class="meta">${showSymbol ? `<a href="#/stock/${n.symbol}"><b>${n.symbol}</b></a> · ` : ''}${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</span>
+        <span class="note-right">${noteTags(n)}<button class="btn ghost small note-edit" onclick="App.editNoteStart('${esc(n.id)}')" aria-label="Edit note">✎ Edit</button></span></div>
       ${(() => { const t = tradeTags(n); return t ? `<div class="trade-tags">${t}</div>` : ''; })()}
       <p style="color:var(--ink)">${esc(n.body)}</p>${n.url ? `<div class="meta" style="margin-top:6px"><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>` : ''}
       ${n.kind === 'screenshot' ? '<div style="margin-top:8px;height:90px;max-width:260px;border-radius:8px;background:repeating-linear-gradient(45deg,#eceef1,#eceef1 8px,#f6f7f9 8px,#f6f7f9 16px);display:grid;place-items:center" class="meta">screenshot</div>' : ''}
     </div></div>`;
   };
+
+  // Inline editor for a note in a notes list (stock page Notes tab, Notes page). Same save path as the chart bubble.
+  function noteEditor(n, ccy) {
+    const e = ui.noteEdit;
+    const th = thesisBySym(n.symbol);
+    return `<div class="tl-item ${e.intent ? `intent-${e.intent}` : e.stance}"><div class="card note-card editing">
+      <div class="meta">Editing · ${KIND_ICON[n.kind]} ${n.kind} · ${fmtDate(n.created_at)}${n.anchor ? ` · 📍 pinned to ${fmtDate(n.anchor.date)} at ${money(n.anchor.price, ccy)}` : ''}</div>
+      <div class="intent-lbl">This note is about</div>
+      <div class="seg intent-seg" role="radiogroup" aria-label="Note type">${INTENTS.map(([k, l]) => `<button class="${k} ${k === e.intent ? 'on' : ''}" role="radio" aria-checked="${k === e.intent}" onclick="App.editNoteSet('intent','${k}')">${l}</button>`).join('')}</div>
+      <textarea id="note-edit-text" oninput="App.editNoteSet('body', this.value, true)" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter')App.editNoteSave(); if(event.key==='Escape'){event.stopPropagation();App.editNoteCancel()}">${esc(e.body)}</textarea>
+      ${th ? `<div class="stance-seg">${seg([['strengthens', '＋ Stronger'], ['neutral', 'Neutral'], ['weakens', '－ Weaker']], e.stance, "App.editNoteStance", false)}</div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn ghost small danger" onclick="App.editNoteDelete()">Delete</button><span class="meta grow">⌘↵ to save · Esc to cancel</span>
+        <button class="btn small secondary" onclick="App.editNoteCancel()">Cancel</button><button class="btn small primary" onclick="App.editNoteSave()">Save changes</button></div>
+    </div></div>`;
+  }
 
   screens.notes = (selected) => {
     const q = (ui.noteSearch || '').trim().toLowerCase();
@@ -1200,7 +1218,7 @@ const App = (() => {
     $('#root').dataset.route = location.hash;
     renderModal();
   }
-  window.addEventListener('hashchange', () => { ui.modal = ui.nextModal || null; ui.nextModal = null; render(); });
+  window.addEventListener('hashchange', () => { ui.noteEdit = null; ui.modal = ui.nextModal || null; ui.nextModal = null; render(); });
   document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (ui.bubble) closeBubble(); else if (ui.modal) { ui.modal = null; renderModal(); } });
   // open a modal now, or after navigating if the route changes
   const showModal = (m, hash) => { if (hash && location.hash !== hash) { ui.nextModal = m; go(hash); } else { ui.modal = m; render(); } };
@@ -1436,6 +1454,29 @@ const App = (() => {
     },
     closeBubble,
     bubbleEdit(nid) { editState(nid); renderBubble(); },
+    // ----- edit a note in the notes list -----
+    editNoteStart(nid) {
+      const n = db.notes.find((x) => x.id === nid); if (!n) return;
+      ui.noteEdit = { id: n.id, body: n.body, intent: n.intent || null, stance: n.stance || 'neutral' };
+      render();
+      setTimeout(() => { const t = $('#note-edit-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
+    },
+    editNoteSet(k, v, quiet) { if (!ui.noteEdit) return; ui.noteEdit[k] = v; if (!quiet) render(); },
+    editNoteStance(v) { actions.editNoteSet('stance', v); },
+    editNoteCancel() { ui.noteEdit = null; render(); },
+    editNoteSave() {
+      const e = ui.noteEdit; if (!e) return;
+      const n = db.notes.find((x) => x.id === e.id);
+      if (!e.body.trim()) return toast('Write something first');
+      ui.noteEdit = null;
+      if (n) editNote(n, { body: e.body.trim(), intent: e.intent, stance: e.stance }); else render();
+    },
+    editNoteDelete() {
+      const n = ui.noteEdit && db.notes.find((x) => x.id === ui.noteEdit.id);
+      if (!n || !confirm('Delete this note? This can’t be undone.')) return;
+      ui.noteEdit = null;
+      removeNote(n);
+    },
     bubbleNew() { newState(); renderBubble(); },
     bubbleList() { ui.bubble.mode = 'list'; renderBubble(); },
     deleteBubbleNote() {
@@ -1657,6 +1698,15 @@ const App = (() => {
   }
 
   render();
-  loadHub();
+  if (API) {
+    // Profiles (server mode): /profile.js asks "Who's using Investor Buddy?" until one is picked;
+    // then only that profile's data is loaded.
+    const sc = document.createElement('script');
+    sc.src = '/profile.js';
+    sc.onload = () => { window.IBProfile.ready.then(loadHub); };
+    sc.onerror = () => { hub.loading = false; hub.error = 'Cannot load profiles from the server. Is npm start still running?'; render(); };
+    document.head.appendChild(sc);
+    window.addEventListener('ib-profile-renamed', (e) => { db.user.name = e.detail.name; render(); });
+  }
   return actions;
 })();

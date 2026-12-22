@@ -17,8 +17,11 @@ TIINGO_API_KEY=… npm start # http://localhost:8080  (PORT to change; key optio
 Tests: `npm test` runs the CSV unit tests. The integration tests also need a throwaway database:
 `TEST_DATABASE_URL=postgres://… npm test`. **They drop and reload schema `ib` in that database.**
 
-**Auth is a dev stub:** every request acts as `DEV_USER_EMAIL` (default `dev@investorbuddy.local`), created on first
-use. Replace `resolveUser()` in `src/server.js` with the real session lookup before deploying.
+**Profiles, no login:** the browser picks a profile (a `users` row) on the "Who's using Investor Buddy?" screen
+(`public/profile.js`, used by every page). The choice is kept in the `ib_profile` cookie (HttpOnly, one year) and every request runs
+as that user: queries filter by `user_id` and set `app.user_id` for row-level security. Without a profile, data endpoints answer
+`401 { code: "no_profile" }`. `DEV_USER_EMAIL`, if set, is a fallback user for requests without a cookie (scripts, curl).
+Anyone can pick any profile, so replace `resolveUser()` in `src/server.js` with a real session lookup before deploying.
 
 ## CSV format (fixed)
 
@@ -70,6 +73,17 @@ Each broker in the file is a **complete snapshot** of that broker's holdings. Br
 | POST | `/api/imports/commit` | same body + `preview_token` → `200 { batch_id, brokers[{ trades, prompts }] }`; `409` if holdings changed since the preview; `400` without a token |
 | GET | `/api/imports` | last 20 imports |
 | GET | `/api/holdings` | current lots |
+
+## Profiles
+
+| Method | Path | Body → response |
+|---|---|---|
+| GET | `/api/profiles` | `{ profiles[{ id, name, created_at }], current }`: names only, never another profile's data. `current` is the cookie's profile, or `null` |
+| POST | `/api/profiles` | `{ name }` → `201 { profile }` and selects it (sets the cookie). Names are 1–40 characters and unique (case-insensitive) → `409` if taken. Max 50 profiles |
+| POST | `/api/profiles/select` | `{ id }` → sets the cookie; `404` unknown profile |
+| POST | `/api/profiles/rename` | `{ id, name }` → `{ profile }` |
+| POST | `/api/profiles/delete` | `{ id }` → deletes the profile **and all its data** (every user table cascades); clears the cookie if it was selected |
+| POST | `/api/profiles/leave` | clears the cookie |
 
 ## Hub data and notes
 

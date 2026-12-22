@@ -21,7 +21,8 @@ tr.quiet td { color: var(--ink-3); }
 .okbox h3 { color: var(--green); }
 .foot-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; align-items: center; }
 .foot-actions .meta { margin-right: auto; }
-.topnav { display: flex; gap: 18px; margin-bottom: 14px; font-size: 13px; }
+.topnav { display: flex; gap: 18px; margin-bottom: 14px; font-size: 13px; align-items: center; }
+.topnav .grow { flex: 1; }
 .topnav a { color: var(--ink-3); text-decoration: none; }
 .topnav a.on, .topnav a:hover { color: var(--brand); }
 .searchrow { display: flex; gap: 8px; margin-top: 12px; }
