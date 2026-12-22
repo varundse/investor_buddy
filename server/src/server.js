@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPool, withUser } from './db.js';
+import { createPool, withUser, explainDbError, checkDatabase, describeTarget } from './db.js';
 import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
 import { plan, commit, StaleError } from './importer.js';
 import { createTiingo } from './tiingo.js';
@@ -181,6 +181,8 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
       return await serveStatic(req, res, path);
     } catch (e) {
       if (e.status) return send(res, e.status, { ok: false, error: e.message });
+      const setup = explainDbError(e);
+      if (setup) { console.error('database:', setup); return send(res, 503, { ok: false, error: setup }); }
       console.error(e);
       send(res, 500, { ok: false, error: 'Internal error' });
     }
@@ -189,5 +191,12 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT || 8080);
-  createServer({ pool: createPool() }).listen(port, () => console.log(`Investor Buddy API on http://localhost:${port}`));
+  const pool = createPool();
+  createServer({ pool }).listen(port, async () => {
+    console.log(`Investor Buddy API on http://localhost:${port}`);
+    console.log(`Database: ${describeTarget()} · Tiingo: ${process.env.TIINGO_API_KEY ? 'key set' : 'not configured (set TIINGO_API_KEY)'}`);
+    const problems = await checkDatabase(pool);
+    problems.forEach((p) => console.error(`⚠ ${p}`));
+    if (!problems.length) console.log('Database OK.');
+  });
 }

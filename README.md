@@ -138,7 +138,18 @@ A tracked stock you also hold through an import keeps its position, now with rea
   If you hit the limit, the page says so; wait and try again.
 - Prices are end of day, not intraday.
 
-### Tests
+### Troubleshooting
+
+When the server starts it prints the database it's using (password hidden), whether a Tiingo key is set, and "Database OK." or what to fix.
+
+| Message | Fix |
+|---|---|
+| *Database login failed: DATABASE_URL has no password or a wrong one* (older versions: `client password must be a string`) | Put the password in the URL: `postgres://USER:PASSWORD@localhost:5432/DBNAME`. URL-encode special characters (`@` → `%40`, `#` → `%23`, `/` → `%2F`), or `export PGPASSWORD=…`. Docker example: `postgres://postgres:dev@localhost:5432/postgres` |
+| *Cannot reach PostgreSQL* | Start Postgres (`brew services start postgresql@16`, or `docker start ib-pg`) and check host/port |
+| *Database tables are missing* | `npm run db:init` |
+| *Database schema is out of date* | `psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql` |
+| *Tiingo is not configured* | Restart the server with `TIINGO_API_KEY` set **in the same terminal** |
+
 
 ```sh
 cd server
