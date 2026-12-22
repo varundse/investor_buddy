@@ -95,8 +95,10 @@ test('notes are saved, validated, returned on the Hub and private to the user', 
   assert.equal(n1.data.note.symbol, 'MSFT');
   assert.equal(n1.data.note.body, 'Azure growth re-accelerating');
   assert.match(n1.data.note.id, /^[0-9a-f-]{36}$/);
-  const n2 = await call(a.base, '/api/notes', { symbol: 'MSFT', kind: 'text', stance: 'neutral', body: 'Pinned', anchor: { date: '2026-11-02', price: 412.5 } });
+  const n2 = await call(a.base, '/api/notes', { symbol: 'MSFT', kind: 'text', stance: 'neutral', intent: 'BUY', body: 'Pinned', anchor: { date: '2026-11-02', price: 412.5 } });
   assert.deepEqual(n2.data.note.anchor, { date: '2026-11-02', price: 412.5 });
+  assert.equal(n2.data.note.intent, 'buy');
+  assert.equal(n1.data.note.intent, null);
   const n3 = await call(a.base, '/api/notes', { symbol: 'TITAN', kind: 'voice', stance: 'weakens', body: 'transcript only, no audio file' });
   assert.equal(n3.status, 201, JSON.stringify(n3.data)); // allowed since migration 002
   const n4 = await call(a.base, '/api/notes', { symbol: 'MSFT', kind: 'link', stance: 'neutral', body: 'Earnings call', url: 'https://example.com/q2' });
@@ -106,6 +108,7 @@ test('notes are saved, validated, returned on the Hub and private to the user', 
     [{ symbol: 'MSFT', body: '   ' }, 422, /empty/],
     [{ symbol: 'MSFT', body: 'x', kind: 'video' }, 422, /kind/],
     [{ symbol: 'MSFT', body: 'x', stance: 'bullish' }, 422, /stance/],
+    [{ symbol: 'MSFT', body: 'x', intent: 'hold' }, 422, /intent/],
     [{ symbol: 'MSFT', body: 'x', kind: 'link' }, 422, /URL/],
     [{ symbol: 'MSFT', body: 'x', url: 'javascript:alert(1)' }, 422, /http/],
     [{ symbol: 'MSFT', body: 'x', anchor: { date: 'yesterday', price: 1 } }, 422, /anchor/],
@@ -119,8 +122,8 @@ test('notes are saved, validated, returned on the Hub and private to the user', 
   }
 
   const { data } = await call(a.base, '/api/hub');
-  assert.deepEqual(data.notes.map((n) => [n.symbol, n.kind, n.stance]),
-    [['MSFT', 'text', 'strengthens'], ['MSFT', 'text', 'neutral'], ['TITAN', 'voice', 'weakens'], ['MSFT', 'link', 'neutral']]);
+  assert.deepEqual(data.notes.map((n) => [n.symbol, n.kind, n.stance, n.intent]),
+    [['MSFT', 'text', 'strengthens', null], ['MSFT', 'text', 'neutral', 'buy'], ['TITAN', 'voice', 'weakens', null], ['MSFT', 'link', 'neutral', null]]);
   assert.equal(data.notes[0].anchor, undefined);
 
   const other = await call(b.base, '/api/hub');
@@ -148,6 +151,21 @@ test('refresh with years backfills older history; without years it only tops up'
   calls.length = 0;
   await call(a.base, '/api/market/refresh', { ticker: 'MSFT', years: 5 }); // already covered: top-up only
   assert.equal(calls.find((c) => c.startDate).startDate, '2026-12-13');
+});
+
+test('migration 003 adds notes.intent to an older database and is safe to re-run', { skip }, async () => {
+  const c = new pg.Client({ connectionString: URL_ });
+  await c.connect();
+  try {
+    await c.query('ALTER TABLE ib.notes DROP COLUMN intent; DROP TYPE ib.note_intent');
+    assert.match((await checkDatabase(pool)).join(), /db:migrate/);
+    const sql = await readFile(new URL('../../db/migrations/003_note_intent.sql', import.meta.url), 'utf8');
+    await c.query(sql);
+    await c.query(sql);
+    assert.deepEqual(await checkDatabase(pool), []);
+    const r = await call(a.base, '/api/notes', { symbol: 'MSFT', body: 'after migration', intent: 'sell' });
+    assert.equal(r.data.note.intent, 'sell');
+  } finally { await c.end(); }
 });
 
 test('migration 002 drops the old attachment CHECK and is safe to re-run', { skip }, async () => {

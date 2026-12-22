@@ -23,7 +23,7 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
                    WHERE t.user_id = $1 ORDER BY t.executed_at`, [userId]),
     client.query(`SELECT i.symbol, d.state::text AS state, d.added_at FROM dashboard_items d JOIN instruments i ON i.id = d.instrument_id
                    WHERE d.user_id = $1`, [userId]),
-    client.query(`SELECT n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.body, n.url, n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at
+    client.query(`SELECT n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.intent::text AS intent, n.body, n.url, n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at
                     FROM notes n JOIN instruments i ON i.id = n.instrument_id WHERE n.user_id = $1 ORDER BY n.created_at`, [userId]),
     client.query(`SELECT rate, as_of FROM fx_rates WHERE pair = 'USDINR' ORDER BY as_of DESC LIMIT 1`),
   ]);
@@ -74,15 +74,16 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
 }
 
 function noteOut(n) {
-  return { id: n.id, symbol: n.symbol, thesis_id: null, kind: n.kind, stance: n.stance, body: n.body, url: n.url || undefined, created_at: n.created_at,
+  return { id: n.id, symbol: n.symbol, thesis_id: null, kind: n.kind, stance: n.stance, intent: n.intent || null, body: n.body, url: n.url || undefined, created_at: n.created_at,
     ...(n.anchor_date ? { anchor: { date: ymd(n.anchor_date), price: num(n.anchor_price) } } : {}) };
 }
 
 export class NoteError extends Error { constructor(m, status = 422) { super(m); this.status = status; } }
 const KINDS = ['text', 'link', 'screenshot', 'voice'];
 const STANCES = ['strengthens', 'weakens', 'neutral'];
+const INTENTS = ['buy', 'sell', 'fyi'];
 
-/** POST /api/notes { symbol, exchange?, kind, stance, body, url?, anchor?: { date, price } } */
+/** POST /api/notes { symbol, exchange?, kind, stance, intent?, body, url?, anchor?: { date, price } } */
 export async function createNote(client, userId, b) {
   const symbol = String(b.symbol || '').trim().toUpperCase();
   const kind = b.kind || 'text';
@@ -91,6 +92,8 @@ export async function createNote(client, userId, b) {
   if (!symbol) throw new NoteError('symbol is required.');
   if (!KINDS.includes(kind)) throw new NoteError(`kind must be one of ${KINDS.join(', ')}.`);
   if (!STANCES.includes(stance)) throw new NoteError(`stance must be one of ${STANCES.join(', ')}.`);
+  const intent = b.intent == null || b.intent === '' ? null : String(b.intent).toLowerCase();
+  if (intent !== null && !INTENTS.includes(intent)) throw new NoteError(`intent must be one of ${INTENTS.join(', ')}.`);
   if (!body) throw new NoteError('The note is empty.');
   if (body.length > 5000) throw new NoteError('The note is longer than 5,000 characters.');
   let url = b.url ? String(b.url).trim() : null;
@@ -110,10 +113,10 @@ export async function createNote(client, userId, b) {
       LIMIT 1`, [userId, symbol, b.exchange || null])).rows[0];
   if (!inst) throw new NoteError(`${symbol} isn't in the database. Add it from Market data or import it first.`, 404);
   const r = await client.query(
-    `INSERT INTO notes (user_id, instrument_id, kind, stance, body, url, anchor_date, anchor_price)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING id, $9::text AS symbol, kind::text AS kind, stance::text AS stance, body, url, anchor_date::text AS anchor_date, anchor_price, created_at`,
-    [userId, inst.id, kind, stance, body, url, anchorDate, anchorPrice, symbol]);
+    `INSERT INTO notes (user_id, instrument_id, kind, stance, body, url, anchor_date, anchor_price, intent)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10)
+     RETURNING id, $9::text AS symbol, kind::text AS kind, stance::text AS stance, intent::text AS intent, body, url, anchor_date::text AS anchor_date, anchor_price, created_at`,
+    [userId, inst.id, kind, stance, body, url, anchorDate, anchorPrice, symbol, intent]);
   return noteOut(r.rows[0]);
 }
 

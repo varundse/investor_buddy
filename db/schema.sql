@@ -38,6 +38,7 @@ CREATE TYPE thesis_status       AS ENUM ('intact', 'review', 'weakening', 'close
 CREATE TYPE thesis_point_kind   AS ENUM ('assumption', 'change_my_mind');
 CREATE TYPE note_kind           AS ENUM ('text', 'link', 'screenshot', 'voice');
 CREATE TYPE note_stance         AS ENUM ('strengthens', 'weakens', 'neutral');
+CREATE TYPE note_intent         AS ENUM ('buy', 'sell', 'fyi');                -- chart note: about a buy, a sell, or FYI
 CREATE TYPE trigger_type        AS ENUM ('price', 'pct_move', 'target', 'time', 'event');
 CREATE TYPE trigger_runs_on     AS ENUM ('kite_alert', 'price_watch', 'scheduler', 'event_feed');
 CREATE TYPE trigger_status      AS ENUM ('proposed', 'active', 'fired', 'dismissed');
@@ -275,6 +276,7 @@ CREATE TABLE notes (                                        -- GET /notes?symbol
   thesis_id       uuid REFERENCES theses ON DELETE SET NULL,
   kind            note_kind NOT NULL DEFAULT 'text',
   stance          note_stance NOT NULL DEFAULT 'neutral',
+  intent          note_intent,                              -- buy / sell / fyi (NULL: not set)
   body            text NOT NULL,                            -- text, link title, caption, or voice transcript
   url             text,
   attachment_key  text,                                     -- object-storage key for screenshot / voice audio (optional until upload exists)

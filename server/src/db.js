@@ -56,6 +56,9 @@ export async function checkDatabase(pool) {
       `SELECT 1 FROM pg_constraint WHERE conrelid = 'ib.notes'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%attachment_key%'`);
     if (old.rowCount)
       return ['Notes need a schema update. Run: npm run db:migrate'];
+    const intent = await pool.query(`SELECT 1 FROM information_schema.columns WHERE table_schema = 'ib' AND table_name = 'notes' AND column_name = 'intent'`);
+    if (!intent.rowCount)
+      return ['Notes need a schema update (buy/sell/FYI). Run: npm run db:migrate'];
     return [];
   } catch (e) {
     return [explainDbError(e) || e.message];
