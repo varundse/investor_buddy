@@ -22,7 +22,7 @@ const App = (() => {
   const NOW = API ? new Date() : new Date('2026-12-11T10:30:00+05:30');
   const hub = { loading: API, error: null, marketData: false }; // API mode: load state of GET /api/hub
   const ui = {
-    stockTab: 'thesis', triggerFilter: 'proposed', range: '6M', stockRange: '1Y', custom: null, stockCustom: null, view: 'grid', filter: 'all', market: 'all', broker: 'all',
+    stockTab: 'thesis', triggerFilter: 'proposed', ranges: {}, view: 'grid', filter: 'all', market: 'all', broker: 'all',
     capture: null, modal: null, nextModal: null, review: {}, briefLoading: false, upload: null, bubble: null,
   };
   let seq = 100;
@@ -193,31 +193,39 @@ const App = (() => {
     else { to = all[all.length - 1].date; from = shiftDay(to, { months: RANGE_MONTHS[range] || 6 }); }
     return { pts: all.filter((p) => p.date >= from && p.date <= to), from, to, first: all[0].date, short: all[0].date > shiftDay(from, { days: -7 }) };
   }
+  // Each chart has its own range, keyed 'hub:SYM' (Hub card) or 'stock:SYM' (stock page).
+  const RANGE_DEFAULT = { hub: '6M', stock: '1Y' };
+  const rangeOf = (key) => ui.ranges[key] || { range: RANGE_DEFAULT[key.split(':')[0]] || '6M', custom: null };
+  const symOfKey = (key) => key.slice(key.indexOf(':') + 1);
+  const domKey = (key) => key.replace(/[^A-Za-z0-9]/g, '_');
+  // First / last stored close for a stock (bounds for the custom date inputs).
+  function priceSpan(sym) {
+    const c = (db.prices[sym] || {}).candles || [];
+    return c.length ? { first: c[0].date, last: c[c.length - 1].date } : { first: null, last: isoDay(NOW) };
+  }
   // The dates a preset range covers now (prefills Custom)
-  function currentWindow(range, custom) {
-    const sp = priceSpan();
-    if (range === 'CUSTOM' && custom) return custom;
+  function currentWindow(sym, range) {
+    const sp = priceSpan(sym);
     return { from: shiftDay(sp.last, { months: RANGE_MONTHS[range] || 6 }), to: sp.last };
   }
   const rangeLabel = (range, custom) => (range === 'CUSTOM' && custom ? `${fmtDate(custom.from)} – ${fmtDate(custom.to)}` : `last ${range}`);
   // Years of history to ask Tiingo for, so a range is fully covered.
   const yearsFor = (from) => Math.min(10, Math.max(1, Math.ceil((NOW - new Date(from)) / (365.25 * 86400000) - 0.05)));
-  // Earliest / latest close across all stocks (bounds for the custom date inputs).
-  function priceSpan() {
-    const c = Object.values(db.prices).map((p) => p.candles).filter((x) => x && x.length);
-    return c.length ? { first: c.map((x) => x[0].date).sort()[0], last: c.map((x) => x[x.length - 1].date).sort().pop() } : { first: null, last: isoDay(NOW) };
-  }
-  // 1M 2M 6M 1Y 3Y 5Y + Custom (with from/to inputs). scope: 'hub' | 'stock'
-  function rangeControl(scope) {
-    const cur = scope === 'hub' ? ui.range : ui.stockRange;
-    const c = (scope === 'hub' ? ui.custom : ui.stockCustom) || {};
-    const fn = scope === 'hub' ? 'App.setRange' : 'App.setStockRange';
-    const sp = priceSpan();
+  // 1M 2M 6M 1Y 3Y 5Y + Custom (with from/to inputs) for one chart.
+  function rangeControl(key, { small = false } = {}) {
+    const { range, custom } = rangeOf(key);
+    const c = custom || {};
+    const k = esc(key), d = domKey(key);
+    const sp = priceSpan(symOfKey(key));
     const bounds = `${sp.first ? `min="${sp.first}"` : ''} max="${sp.last}"`;
-    return `<div class="rangectl">${seg([...RANGES.map(([k]) => [k, k]), ['CUSTOM', 'Custom']], cur, fn)}
-      ${cur === 'CUSTOM' ? `<span class="daterange"><input type="date" id="${scope}-from" aria-label="From date" value="${c.from || ''}" ${bounds} onkeydown="if(event.key==='Enter')App.applyRange('${scope}')">
-        <span class="meta">to</span><input type="date" id="${scope}-to" aria-label="To date" value="${c.to || ''}" ${bounds} onkeydown="if(event.key==='Enter')App.applyRange('${scope}')">
-        <button class="btn small secondary" onclick="App.applyRange('${scope}')">Apply</button></span>` : ''}</div>`;
+    const enter = `onkeydown="if(event.key==='Enter')App.applyRange('${k}')"`;
+    const btns = [...RANGES.map(([r]) => [r, r]), ['CUSTOM', 'Custom']]
+      .map(([r, l]) => `<button class="${range === r ? 'on' : ''}" onclick="App.setChartRange('${k}','${r}')">${l}</button>`).join('');
+    // clicks here must not open the stock page (Hub cards are clickable)
+    return `<div class="rangectl ${small ? 'sm' : ''}" onclick="event.stopPropagation()"><div class="seg">${btns}</div>
+      ${range === 'CUSTOM' ? `<span class="daterange"><input type="date" id="rf-${d}" aria-label="From date" value="${c.from || ''}" ${bounds} ${enter}>
+        <span class="meta">to</span><input type="date" id="rt-${d}" aria-label="To date" value="${c.to || ''}" ${bounds} ${enter}>
+        <button class="btn small secondary" onclick="App.applyRange('${k}')">Apply</button></span>` : ''}</div>`;
   }
 
   let undoFn = null;
@@ -449,16 +457,16 @@ const App = (() => {
     </div>`;
 
   // ----- dashboard -----
-  // Shown when the range reaches further back than the stored history (API mode can fetch more from Tiingo).
-  function historyNotice(syms, range, custom) {
-    const short = syms.map((s) => ({ s, w: rangeWindow((db.prices[s] || {}).candles || [], range, custom) })).filter((x) => x.w.pts && x.w.short);
-    if (!short.length) return '';
-    const from = short[0].w.from;
-    const fetchable = API && hub.marketData ? short.filter((x) => isLive(x.s)).map((x) => x.s) : [];
-    const one = short.length === 1;
-    const what = one ? `${short[0].s} only has prices from ${fmtDate(short[0].w.first)}` : `${short.length} stocks have less history than this range (from ${fmtDate(from)})`;
-    const btn = fetchable.length ? `<button class="btn small secondary" onclick="App.loadHistory(${fetchable.length === syms.length && !one ? 'null' : `'${fetchable.join(',')}'`}, ${yearsFor(from)})">Load ${yearsFor(from)} year${yearsFor(from) > 1 ? 's' : ''} from Tiingo</button>` : '';
-    return `<div class="histnote meta">${what}.${btn ? '' : API ? ' Tiingo may not have older data.' : ''} ${btn}</div>`;
+  // Shown when a chart's range reaches further back than the stored history (API mode can fetch more from Tiingo).
+  function historyNotice(key) {
+    const sym = symOfKey(key);
+    const { range, custom } = rangeOf(key);
+    const w = rangeWindow((db.prices[sym] || {}).candles || [], range, custom);
+    if (!w.pts || !w.short) return '';
+    const y = yearsFor(w.from);
+    const btn = API && hub.marketData && isLive(sym)
+      ? `<button class="btn small secondary" onclick="event.stopPropagation();App.loadHistory('${esc(sym)}', ${y})">Load ${y} year${y > 1 ? 's' : ''} from Tiingo</button>` : '';
+    return `<div class="histnote meta">Prices stored from ${fmtDate(w.first)} only.${btn ? '' : API ? ' Tiingo may not have older data.' : ''} ${btn}</div>`;
   }
 
   screens.home = () => {
@@ -502,7 +510,8 @@ const App = (() => {
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
         ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? `on ${fmtDate((db.prices[p.symbol].candles.at(-1) || {}).date)}` : 'today'}</span><span class="grow"></span>
           ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : '<div class="px meta">No quote</div>'}
-        ${chart(p.symbol, { range: ui.range, custom: ui.custom, w: 560, h: 220 })}
+        ${(db.prices[p.symbol] || {}).candles?.length > 1 ? `${rangeControl(`hub:${p.symbol}`, { small: true })}${historyNotice(`hub:${p.symbol}`)}` : ''}
+        ${chart(p.symbol, { ...rangeOf(`hub:${p.symbol}`), w: 560, h: 220 })}
       </div>`;
     };
 
@@ -541,11 +550,9 @@ const App = (() => {
         ${seg([['all', 'All markets'], ['IN', 'India'], ['US', 'US']], ui.market, 'App.setMarket')}
         <select style="width:auto" onchange="App.setBroker(this.value)">${brokerOpts.map(([k, l]) => `<option value="${k}" ${ui.broker === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <span class="spacer"></span>
-        ${ui.view === 'grid' ? rangeControl('hub') : ''}
         ${seg([['grid', '▦ Charts'], ['table', '☰ Table']], ui.view, 'App.setView')}
       </div>
       ${ui.filter === 'hidden' ? '<div class="meta" style="margin:0 2px 10px">Hidden stocks are still synced from your broker and still count in the totals above. They just don’t get a card on the Hub.</div>' : ''}
-      ${ui.view === 'grid' ? historyNotice(list.map((p) => p.symbol), ui.range, ui.custom) : ''}
       ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? `<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">${API ? 'Search US stocks and ETFs on the Market data page (Tiingo).' : 'Search India and US stocks.'} You don’t need to own it.</div></button>` : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}`}
     </div>`;
   };
@@ -680,9 +687,9 @@ const App = (() => {
       ${open.map((e) => `<div class="banner amber" onclick="App.go('#/review/${e.id}')" style="margin-bottom:14px"><div class="ic">⚑</div><div class="grow"><b>Trigger fired ${rel(e.fired_at)}</b><span>${esc(e.fired_detail)} Review it against your thesis.</span></div><div>›</div></div>`).join('')}
       <div class="card">
         <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) ${isLive(sym) ? `on ${fmtDate((db.prices[sym].candles.at(-1) || {}).date)} close` : 'today'}</span>` : ''}<span class="grow"></span>
-          ${rangeControl('stock')}</div>
-        ${historyNotice([sym], ui.stockRange, ui.stockCustom)}
-        ${chart(sym, { range: ui.stockRange, custom: ui.stockCustom, w: 1000, h: 300, detailed: true })}
+          ${rangeControl(`stock:${sym}`)}</div>
+        ${historyNotice(`stock:${sym}`)}
+        ${chart(sym, { ...rangeOf(`stock:${sym}`), w: 1000, h: 300, detailed: true })}
         ${chartLegend(true)}
         <div class="quick-note">
           <span class="qn-ic">💭</span>
@@ -1184,15 +1191,20 @@ const App = (() => {
     setFilter(v) { ui.filter = v; render(); },
     setMarket(v) { ui.market = v; render(); },
     setBroker(v) { ui.broker = v; render(); },
-    // 1M … 5Y, or CUSTOM (opens from/to inputs, prefilled with the range shown now)
-    setRange(v) { if (v === 'CUSTOM' && !ui.custom) ui.custom = currentWindow(ui.range, ui.custom); ui.range = v; render(); },
     setView(v) { ui.view = v; render(); },
-    setStockRange(v) { if (v === 'CUSTOM' && !ui.stockCustom) ui.stockCustom = currentWindow(ui.stockRange, ui.stockCustom); ui.stockRange = v; render(); },
-    applyRange(scope) {
-      const from = ($(`#${scope}-from`) || {}).value, to = ($(`#${scope}-to`) || {}).value;
+    // One chart's range: 1M … 5Y, or CUSTOM (opens from/to inputs, prefilled with the range shown now)
+    setChartRange(key, v) {
+      const cur = rangeOf(key);
+      const custom = v === 'CUSTOM' && !cur.custom ? currentWindow(symOfKey(key), cur.range) : cur.custom;
+      ui.ranges[key] = { range: v, custom };
+      render();
+    },
+    applyRange(key) {
+      const d = domKey(key);
+      const from = ($(`#rf-${d}`) || {}).value, to = ($(`#rt-${d}`) || {}).value;
       if (!from || !to) return toast('Pick both a start and an end date');
       if (from >= to) return toast('The start date must be before the end date');
-      if (scope === 'hub') ui.custom = { from, to }; else ui.stockCustom = { from, to };
+      ui.ranges[key] = { range: 'CUSTOM', custom: { from, to } };
       render();
     },
     // API mode: fetch older history from Tiingo (POST /api/market/refresh { ticker?, years }) and reload

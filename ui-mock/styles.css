@@ -311,3 +311,8 @@ ul.clean li > span.meta:last-child { text-align: right; max-width: 65%; }
 .onboard ol { margin: 6px 0 10px; padding-left: 20px; line-height: 1.7; }
 .errbox { border-color: #e7b3b3; background: #fdf3f3; }
 a.btn { text-decoration: none; }
+.rangectl.sm { margin: 2px 0 4px; }
+.rangectl.sm .seg { padding: 2px; }
+.rangectl.sm .seg button { padding: 3px 8px; font-size: 12px; }
+.rangectl.sm .daterange input[type="date"] { padding: 3px 6px; font-size: 12px; }
+.stock-card .histnote { margin: 0 0 4px; font-size: 12px; }

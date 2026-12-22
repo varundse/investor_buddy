@@ -128,9 +128,10 @@ A tracked stock you also hold keeps its position, with real prices. NSE/BSE hold
 
 > Opened as a file or on GitHub Pages, `ui-mock/index.html` is the self-contained mock (marked **MOCK DATA**) and nothing is saved.
 
-**Chart time range.** Above the charts (Hub) and on each stock page, pick **1M, 2M, 6M, 1Y, 3Y or 5Y**, or **Custom**
-to enter a from and to date and click **Apply**. Ranges count back from the latest close. Long ranges label the x-axis by month and year.
-If a stock has less history stored than the range needs, a line under the toolbar says so, with **Load N years from Tiingo** to fetch the older prices.
+**Chart time range.** Every chart has its own range control: each Hub card and the stock page. Pick **1M, 2M, 6M, 1Y, 3Y or 5Y**,
+or **Custom** to enter a from and to date and click **Apply**. Changing one chart leaves the others as they are
+(Hub cards start at 6M, stock pages at 1Y). Ranges count back from the latest close. Long ranges label the x-axis by month and year.
+If a stock has less history stored than its chart's range needs, a line above that chart says so, with **Load N years from Tiingo** to fetch the older prices.
 
 **Notes are saved to the database.** A note added on the Hub or a stock page (the quick box, a point clicked on the chart, or
 **More…** for link and voice notes) is written to the `notes` table, including the date and price for notes pinned to the chart.
