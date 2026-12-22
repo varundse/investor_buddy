@@ -102,29 +102,40 @@ export TIINGO_API_KEY=<your Tiingo token>
 npm start
 ```
 
-**Already loaded the schema before this feature?** Apply the migration once (it's safe to re-run):
+**Created the tables with an older version?** Update them once (keeps your data, safe to re-run):
 
 ```sh
-psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql
+npm run db:migrate
 ```
 
-Without `psql`, `npm run db:init -- --reset` works too, but it **erases all data** in schema `ib`.
+This applies `db/migrations/*.sql` (001: market data, 002: notes). The server prints a hint at startup when one is missing.
 
 ### 3. Add stocks
 
 1. Open **http://localhost:8080/market.html**, or click **📈 Market data** on the Hub.
 2. Type a ticker or company name (e.g. `AAPL` or `Apple`). Results appear when you stop typing; press Enter to search now.
-3. Choose how much history to pull the first time (1, 2, 5 or 10 years), then click **＋ Add**.
+3. Choose how much history to pull the first time (1, 2, 5 or 10 years; default 5, which covers every chart range), then click **＋ Add**.
    If search doesn't list a ticker you know, type it exactly and use **Add this ticker directly**.
 4. The stock appears under **Tracked stocks**, with its last close, day change, a 6-month mini chart and the stored history.
 
 ### 4. See them on the Hub
 
-Open **http://localhost:8080/mock/index.html#/home**. Tracked stocks appear as **Watching** cards next to the mock portfolio,
-and the chart legend shows "N from Tiingo (end of day, <date>)". Click a card for the full stock page, where you can add notes and a thesis.
-A tracked stock you also hold through an import keeps its position, now with real prices.
+Open **http://localhost:8080/mock/index.html#/home**. Through the server the Hub shows **only your data from PostgreSQL**:
+imported holdings and tracked stocks (as **Watching** cards), with no mock data. Until you import or track something it shows
+"Your Hub is empty" with links to both pages. The sidebar shows **DATABASE**; **↻ Reload from database** fetches it again.
 
-> The Hub reads the database only when opened through the server. Opened as a file or on GitHub Pages it shows mock data only.
+A tracked stock you also hold keeps its position, with real prices. NSE/BSE holdings show "No prices stored" (Tiingo is US only).
+
+> Opened as a file or on GitHub Pages, `ui-mock/index.html` is the self-contained mock (marked **MOCK DATA**) and nothing is saved.
+
+**Chart time range.** Above the charts (Hub) and on each stock page, pick **1M, 2M, 6M, 1Y, 3Y or 5Y**, or **Custom**
+to enter a from and to date and click **Apply**. Ranges count back from the latest close. Long ranges label the x-axis by month and year.
+If a stock has less history stored than the range needs, a line under the toolbar says so, with **Load N years from Tiingo** to fetch the older prices.
+
+**Notes are saved to the database.** A note added on the Hub or a stock page (the quick box, a point clicked on the chart, or
+**More…** for link and voice notes) is written to the `notes` table, including the date and price for notes pinned to the chart.
+They're there after a reload and on the **Notes** page. If saving fails, the note is removed again and a message says why.
+Theses, triggers and the Inbox are not stored in the database yet; changes to them last until you reload.
 
 ### 5. Keep prices up to date
 
@@ -147,7 +158,7 @@ When the server starts it prints the database it's using (password hidden), whet
 | *Database login failed: DATABASE_URL has no password or a wrong one* (older versions: `client password must be a string`) | Put the password in the URL: `postgres://USER:PASSWORD@localhost:5432/DBNAME`. URL-encode special characters (`@` → `%40`, `#` → `%23`, `/` → `%2F`), or `export PGPASSWORD=…`. Docker example: `postgres://postgres:dev@localhost:5432/postgres` |
 | *Cannot reach PostgreSQL* | Start Postgres (`brew services start postgresql@16`, or `docker start ib-pg`) and check host/port |
 | *Database tables are missing* | `npm run db:init` |
-| *Database schema is out of date* | `psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql` |
+| *Database schema is out of date* / *Notes need a schema update* | `npm run db:migrate` |
 | *Tiingo is not configured* | Restart the server with `TIINGO_API_KEY` set **in the same terminal** |
 
 

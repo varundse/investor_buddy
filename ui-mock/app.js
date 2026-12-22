@@ -5,10 +5,24 @@
 const App = (() => {
   // notes belong to a stock; fill in symbol for older mock notes that only had thesis_id
   const prep = (d) => { d.notes.forEach((n) => { if (!n.symbol) n.symbol = (d.theses.find((t) => t.id === n.thesis_id) || {}).symbol; }); return d; };
-  let db = prep(structuredClone(window.MOCK));
-  const NOW = new Date('2026-12-11T10:30:00+05:30');
+  // Served by the Investor Buddy server (/mock/...): no mock data. The Hub starts empty and loads the user's
+  // holdings, Tiingo prices and notes from Postgres (GET /api/hub); notes are saved there (POST /api/notes).
+  // Opened as a file or on GitHub Pages it is the self-contained mock (data.js + prices.js).
+  const API = location.protocol.startsWith('http') && location.pathname.startsWith('/mock/');
+  const EMPTY = () => ({
+    user: { name: 'You', base_currency: 'INR' }, connections: [], dashboard: { hidden: [], watchlist: [] }, fx: { USDINR: 88.4, as_of: null, source: 'default' },
+    holdings: [], trades: [], sync_events: [], theses: [], notes: [], triggers: [], trigger_events: [], briefs: {}, decisions: [],
+    instruments: [], prices: {}, quotes: {},
+    integrations: {
+      data_feed: { provider: 'Not connected yet', status: 'off', covers: ['results & earnings dates', 'corporate actions', 'news'] },
+      market_data: { provider: 'Tiingo', status: 'ok', delay: 'end of day', covers: ['NASDAQ', 'NYSE', 'NYSE Arca', 'NYSE American', 'Cboe'], note: 'US stocks and ETFs' },
+    },
+  });
+  let db = API ? EMPTY() : prep(structuredClone(window.MOCK));
+  const NOW = API ? new Date() : new Date('2026-12-11T10:30:00+05:30');
+  const hub = { loading: API, error: null, marketData: false }; // API mode: load state of GET /api/hub
   const ui = {
-    stockTab: 'thesis', triggerFilter: 'proposed', range: '6M', stockRange: '1Y', view: 'grid', filter: 'all', market: 'all', broker: 'all',
+    stockTab: 'thesis', triggerFilter: 'proposed', range: '6M', stockRange: '1Y', custom: null, stockCustom: null, view: 'grid', filter: 'all', market: 'all', broker: 'all',
     capture: null, modal: null, nextModal: null, review: {}, briefLoading: false, upload: null, bubble: null,
   };
   let seq = 100;
@@ -27,6 +41,7 @@ const App = (() => {
   const cls = (n) => (n >= 0 ? 'up' : 'down');
   const fmtDate = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const fmtShort = (iso) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const fmtMonthYear = (iso) => `${new Date(iso).toLocaleDateString('en-IN', { month: 'short' })} ’${iso.slice(2, 4)}`;
   const daysSince = (iso) => Math.round((NOW - new Date(iso)) / 86400000);
   const rel = (iso) => {
     const ms = new Date(iso) - NOW;
@@ -38,6 +53,7 @@ const App = (() => {
     if (d < 0) return -d < 60 ? `${-d} days ago` : fmtDate(iso);
     return d < 60 ? `in ${d} days` : fmtDate(iso);
   };
+  const stamp = () => (API ? new Date() : NOW).toISOString(); // mock mode keeps its fixed clock
   const inDays = (n) => new Date(NOW.getTime() + n * 86400000).toISOString();
   const toINR = (n, ccy) => (ccy === 'USD' ? n * db.fx.USDINR : n);
 
@@ -52,36 +68,32 @@ const App = (() => {
   const isStale = (c) => c.method === 'manual_upload' && c.status !== 'disconnected' && daysSince(c.last_synced_at) > c.stale_after_days;
   const marketOf = (exchange) => (['NSE', 'BSE'].includes(exchange) ? 'IN' : 'US');
 
-  // ----- live market data (Tiingo EOD via the Investor Buddy server) -----
-  // When the mock is served by the server (/mock/...), stocks tracked on the Market data page are loaded
-  // from Postgres (GET /api/market/tracked) and merged in. Opened as a file or on GitHub Pages it stays pure mock.
-  const API = location.protocol.startsWith('http') && location.pathname.startsWith('/mock/');
-  const feed = { on: false, symbols: new Set(), asOf: null };
+  // ----- data from the Investor Buddy server (API mode) -----
+  const feed = { symbols: new Set(), asOf: null }; // stocks with Tiingo prices, and the latest close date
   const isLive = (sym) => feed.symbols.has(sym);
-  function mergeLive(target, tracked) {
-    for (const t of tracked) {
-      if (!t.candles || t.candles.length < 2) continue;
-      if (!target.instruments.some((i) => i.symbol === t.symbol)) target.instruments.push({ symbol: t.symbol, name: t.name, exchange: t.exchange, currency: t.currency });
-      target.prices[t.symbol] = { symbol: t.symbol, currency: t.currency, source: 'tiingo', candles: t.candles.map((c) => ({ date: String(c.date).slice(0, 10), close: c.close })) };
-      target.quotes[t.symbol] = { currency: t.currency, ltp: t.ltp, prev_close: t.prev_close, as_of: t.as_of, source: 'tiingo' };
-      if (t.watchlist && !target.dashboard.watchlist.some((w) => w.symbol === t.symbol)) target.dashboard.watchlist.push({ symbol: t.symbol, added_at: t.added_at || new Date().toISOString(), source: 'tiingo' });
-      if (t.watchlist) target.dashboard.hidden = target.dashboard.hidden.filter((x) => x !== t.symbol);
-    }
+  async function api(path, body) {
+    const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.ok === false) throw new Error(data.error || `Server error (HTTP ${r.status})`);
+    return data;
   }
-  async function loadLive() {
+  async function loadHub() {
     if (!API) return;
     try {
-      const r = await fetch('/api/market/tracked');
-      if (!r.ok) return;
-      const { tracked } = await r.json();
-      feed.on = true; feed.symbols = new Set(tracked.filter((t) => t.candles && t.candles.length > 1).map((t) => t.symbol));
-      feed.asOf = tracked.map((t) => (t.candles.at(-1) || {}).date).filter(Boolean).sort().pop() || null;
-      mergeLive(window.MOCK, tracked); // so "Reset mock data" keeps them
-      mergeLive(db, tracked);
-      render();
-    } catch { /* server not reachable: stay on mock data */ }
+      const d = await api('/api/hub');
+      db = { ...EMPTY(), user: d.user, connections: d.connections, holdings: d.holdings, trades: d.trades, instruments: d.instruments,
+        prices: d.prices, quotes: d.quotes, dashboard: d.dashboard, notes: d.notes, fx: d.fx };
+      const tiingo = Object.values(d.prices).filter((p) => p.source === 'tiingo' && p.candles.length > 1);
+      feed.symbols = new Set(tiingo.map((p) => p.symbol));
+      feed.asOf = tiingo.map((p) => p.candles.at(-1).date).sort().pop() || null;
+      hub.error = null; hub.marketData = !!d.market_data;
+    } catch (e) {
+      hub.error = e.message === 'Failed to fetch' ? 'Cannot reach the Investor Buddy server. Is npm start still running?' : e.message;
+    }
+    hub.loading = false;
+    render();
   }
-  const liveCall = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  const liveCall = (path, body) => api(path, body).catch((e) => toast(esc(e.message)));
   const brokerPill = (b) => `<span class="pill broker ${b}">${BROKERS[b].name}</span>`;
 
   // One position per stock, aggregated across broker lots (GET /positions)
@@ -168,7 +180,45 @@ const App = (() => {
     if (type === 'event') return 'event_feed';
     return instMarket(sym) === 'IN' && live('zerodha') ? 'kite_alert' : 'price_watch';
   };
-  const RANGE_N = { '1M': 22, '3M': 66, '6M': 130, '1Y': 260 };
+  // Chart time ranges: months back from the latest close, or a custom from–to range.
+  const RANGES = [['1M', 1], ['2M', 2], ['6M', 6], ['1Y', 12], ['3Y', 36], ['5Y', 60]];
+  const RANGE_MONTHS = { ...Object.fromEntries(RANGES), '3M': 3 }; // 3M: fixed small charts (Inbox, stock sidebar)
+  const isoDay = (d) => d.toISOString().slice(0, 10);
+  const shiftDay = (iso, { months = 0, days = 0 }) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - months); d.setUTCDate(d.getUTCDate() - days); return isoDay(d); };
+  // The points to draw for a range. short = the range starts before the stored history does.
+  function rangeWindow(all, range, custom) {
+    if (!all.length) return { pts: [] };
+    let from, to;
+    if (range === 'CUSTOM' && custom && custom.from && custom.to) ({ from, to } = custom);
+    else { to = all[all.length - 1].date; from = shiftDay(to, { months: RANGE_MONTHS[range] || 6 }); }
+    return { pts: all.filter((p) => p.date >= from && p.date <= to), from, to, first: all[0].date, short: all[0].date > shiftDay(from, { days: -7 }) };
+  }
+  // The dates a preset range covers now (prefills Custom)
+  function currentWindow(range, custom) {
+    const sp = priceSpan();
+    if (range === 'CUSTOM' && custom) return custom;
+    return { from: shiftDay(sp.last, { months: RANGE_MONTHS[range] || 6 }), to: sp.last };
+  }
+  const rangeLabel = (range, custom) => (range === 'CUSTOM' && custom ? `${fmtDate(custom.from)} – ${fmtDate(custom.to)}` : `last ${range}`);
+  // Years of history to ask Tiingo for, so a range is fully covered.
+  const yearsFor = (from) => Math.min(10, Math.max(1, Math.ceil((NOW - new Date(from)) / (365.25 * 86400000) - 0.05)));
+  // Earliest / latest close across all stocks (bounds for the custom date inputs).
+  function priceSpan() {
+    const c = Object.values(db.prices).map((p) => p.candles).filter((x) => x && x.length);
+    return c.length ? { first: c.map((x) => x[0].date).sort()[0], last: c.map((x) => x[x.length - 1].date).sort().pop() } : { first: null, last: isoDay(NOW) };
+  }
+  // 1M 2M 6M 1Y 3Y 5Y + Custom (with from/to inputs). scope: 'hub' | 'stock'
+  function rangeControl(scope) {
+    const cur = scope === 'hub' ? ui.range : ui.stockRange;
+    const c = (scope === 'hub' ? ui.custom : ui.stockCustom) || {};
+    const fn = scope === 'hub' ? 'App.setRange' : 'App.setStockRange';
+    const sp = priceSpan();
+    const bounds = `${sp.first ? `min="${sp.first}"` : ''} max="${sp.last}"`;
+    return `<div class="rangectl">${seg([...RANGES.map(([k]) => [k, k]), ['CUSTOM', 'Custom']], cur, fn)}
+      ${cur === 'CUSTOM' ? `<span class="daterange"><input type="date" id="${scope}-from" aria-label="From date" value="${c.from || ''}" ${bounds} onkeydown="if(event.key==='Enter')App.applyRange('${scope}')">
+        <span class="meta">to</span><input type="date" id="${scope}-to" aria-label="To date" value="${c.to || ''}" ${bounds} onkeydown="if(event.key==='Enter')App.applyRange('${scope}')">
+        <button class="btn small secondary" onclick="App.applyRange('${scope}')">Apply</button></span>` : ''}</div>`;
+  }
 
   let undoFn = null;
   function toast(msg, undo) {
@@ -197,10 +247,13 @@ const App = (() => {
     return ticks;
   }
 
-  function chart(sym, { range = '6M', w = 560, h = 170, detailed = false, highlight = null } = {}) {
+  function chart(sym, { range = '6M', custom = null, w = 560, h = 170, detailed = false, highlight = null } = {}) {
     const all = (db.prices[sym] || {}).candles || [];
-    const pts = all.slice(-RANGE_N[range]);
-    if (pts.length < 2) return '<div class="chart"><div class="meta" style="padding:30px 0;text-align:center">No price data for this symbol in the mock feed</div></div>';
+    const win = rangeWindow(all, range, custom);
+    const pts = win.pts;
+    const empty = (msg) => `<div class="chart"><div class="meta" style="padding:30px 0;text-align:center;min-height:${Math.round(h * 0.6)}px">${msg}</div></div>`;
+    if (all.length < 2) return empty(API ? `No prices stored for ${esc(sym)}.${instMarket(sym) === 'US' ? ' Add it on the <a href="/market.html">Market data</a> page to pull prices from Tiingo.' : ' Tiingo covers US stocks only.'}` : 'No price data for this symbol in the mock feed');
+    if (pts.length < 2) return empty(`No prices between ${fmtDate(win.from)} and ${fmtDate(win.to)}. Stored history: ${fmtDate(all[0].date)} – ${fmtDate(all[all.length - 1].date)}.`);
     const ccy = (db.prices[sym] || {}).currency || 'INR';
     const m0 = (v) => (ccy === 'USD' && v < 1000 ? money(v, ccy, v < 100 ? 1 : 0) : money0(v, ccy));
     const cid = `c${++chartSeq}`;
@@ -219,8 +272,11 @@ const App = (() => {
 
     const ticks = niceTicks(lo, hi, detailed ? 5 : 3);
     const grid = ticks.map((v) => `<line class="gridline" x1="${L}" x2="${L + pw}" y1="${y(v)}" y2="${y(v)}"/><text class="axis-text" x="${L + pw + 8}" y="${y(v) + 4}">${m0(v)}</text>`).join('');
-    const xIdx = detailed ? [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (pts.length - 1))) : [0, pts.length - 1];
-    const xlab = xIdx.map((i, k) => `<text class="axis-text" x="${x(i)}" y="${h - 5}" text-anchor="${k === 0 ? 'start' : k === xIdx.length - 1 ? 'end' : 'middle'}">${fmtShort(pts[i].date)}</text>`).join('');
+    const xIdx = detailed ? [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (pts.length - 1))) : [0, Math.round((pts.length - 1) / 2), pts.length - 1];
+    // Long spans label month + year ("Mar ’24"); short ones day + month.
+    const spanDays = (new Date(pts[pts.length - 1].date) - new Date(pts[0].date)) / 86400000;
+    const fmtX = spanDays > 200 ? fmtMonthYear : fmtShort;
+    const xlab = xIdx.map((i, k) => `<text class="axis-text" x="${x(i)}" y="${h - 5}" text-anchor="${k === 0 ? 'start' : k === xIdx.length - 1 ? 'end' : 'middle'}">${fmtX(pts[i].date)}</text>`).join('');
 
     const line = closes.map((c, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(c).toFixed(1)}`).join('');
     const area = `${line}L${x(pts.length - 1)},${T + ph}L${x(0)},${T + ph}Z`;
@@ -234,7 +290,7 @@ const App = (() => {
       const yl = y(l.v);
       refs += `<line class="ref-trig ${l.fired ? 'fired' : ''}" x1="${L}" x2="${L + pw}" y1="${yl}" y2="${yl}"/><text class="ref-text" x="${L + 4}" y="${yl + 14}">${l.label}</text>`;
     });
-    const idxOf = (iso) => { const d = iso.slice(0, 10); return d < pts[0].date ? -1 : pts.findIndex((p) => p.date >= d); };
+    const idxOf = (iso) => { if (!iso) return -1; const d = iso.slice(0, 10); return d < pts[0].date ? -1 : pts.findIndex((p) => p.date >= d); };
     if (pos) {
       const bi = idxOf(pos.first_bought_on);
       if (bi > 0) refs += `<line class="buy-mark" x1="${x(bi)}" x2="${x(bi)}" y1="${T}" y2="${T + ph}"/><text class="ref-text" x="${x(bi) + 4}" y="${T + 10}">Bought</text>`;
@@ -245,7 +301,7 @@ const App = (() => {
 
     chartReg[cid] = { sym, pts, w, h, L, pw, x, y, avg: pos && pos.average_price, noteAt, ccy };
     return `<div class="chart" data-cid="${cid}" title="">
-      <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${sym} closing price, last ${range}, from ${m0(closes[0])} to ${m0(closes[closes.length - 1])}">
+      <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${sym} closing price, ${rangeLabel(range, custom)}, from ${m0(closes[0])} to ${m0(closes[closes.length - 1])}">
         <defs><linearGradient id="g${cid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#257de0" stop-opacity=".14"/><stop offset="1" stop-color="#257de0" stop-opacity="0"/></linearGradient></defs>
         ${grid}${xlab}
         <path d="${area}" fill="url(#g${cid})"/>
@@ -321,7 +377,7 @@ const App = (() => {
   }, true);
   window.addEventListener('resize', () => ui.bubble && closeBubble());
 
-  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot"></i>Your note</span>' : ''}<span class="meta">${feed.symbols.size ? `${feed.symbols.size} from Tiingo (end of day${feed.asOf ? `, ${fmtDate(feed.asOf)}` : ''}) · rest from the mock feed` : 'Licensed market-data feed · 15 min delayed'}</span>${extra}</div>`;
+  const chartLegend = (detailed, extra = '') => `<div class="legend"><span><i></i>Closing price</span><span><i class="avg"></i>Your average</span><span><i class="trig"></i>Price trigger</span>${detailed ? '<span><i class="dot"></i>Your note</span>' : ''}<span class="meta">${API ? (feed.symbols.size ? `Prices: Tiingo, end of day (latest close ${fmtDate(feed.asOf)})` : 'No prices stored yet') : 'Mock market-data feed'}</span>${extra}</div>`;
 
   // ---------- shared pieces ----------
   const triggerCard = (t, { showSymbol = false, actions = true } = {}) => {
@@ -343,7 +399,6 @@ const App = (() => {
 
   const connLine = (c) => {
     if (c.status === 'disconnected') return `${BROKERS[c.broker].name} · not connected`;
-    if (c.broker === 'zerodha') return `Zerodha · synced ${rel(c.last_synced_at)}`;
     if (c.method === 'manual_upload') return `${BROKERS[c.broker].name} · uploaded ${rel(c.last_synced_at)}${isStale(c) ? ' <span style="color:var(--amber)">⚠</span>' : ''}`;
     return `${BROKERS[c.broker].name} · synced ${rel(c.last_synced_at)}`;
   };
@@ -360,8 +415,10 @@ const App = (() => {
         <div><b style="color:var(--ink-2)">${esc(db.user.name)}</b></div>
         ${db.connections.map((c) => `<div>${connLine(c)}</div>`).join('')}
         <div>USD at ${inr(db.fx.USDINR)}</div>
-        <div style="margin-top:10px"><span class="mockflag">MOCK DATA</span></div>
-        <button class="reset" onclick="App.reset()">Reset mock data</button>
+        ${API ? `<div style="margin-top:10px"><span class="liveflag">DATABASE</span></div>
+        <button class="reset" onclick="App.reload()">↻ Reload from database</button>`
+        : `<div style="margin-top:10px"><span class="mockflag">MOCK DATA</span></div>
+        <button class="reset" onclick="App.reset()">Reset mock data</button>`}
       </div></aside>`;
   }
 
@@ -392,7 +449,21 @@ const App = (() => {
     </div>`;
 
   // ----- dashboard -----
+  // Shown when the range reaches further back than the stored history (API mode can fetch more from Tiingo).
+  function historyNotice(syms, range, custom) {
+    const short = syms.map((s) => ({ s, w: rangeWindow((db.prices[s] || {}).candles || [], range, custom) })).filter((x) => x.w.pts && x.w.short);
+    if (!short.length) return '';
+    const from = short[0].w.from;
+    const fetchable = API && hub.marketData ? short.filter((x) => isLive(x.s)).map((x) => x.s) : [];
+    const one = short.length === 1;
+    const what = one ? `${short[0].s} only has prices from ${fmtDate(short[0].w.first)}` : `${short.length} stocks have less history than this range (from ${fmtDate(from)})`;
+    const btn = fetchable.length ? `<button class="btn small secondary" onclick="App.loadHistory(${fetchable.length === syms.length && !one ? 'null' : `'${fetchable.join(',')}'`}, ${yearsFor(from)})">Load ${yearsFor(from)} year${yearsFor(from) > 1 ? 's' : ''} from Tiingo</button>` : '';
+    return `<div class="histnote meta">${what}.${btn ? '' : API ? ' Tiingo may not have older data.' : ''} ${btn}</div>`;
+  }
+
   screens.home = () => {
+    if (API && hub.loading) return '<div class="page"><div class="pagehead"><div><h1>Hub</h1></div></div><div class="card"><div class="empty">Loading your Hub from the database…</div></div></div>';
+    if (API && hub.error) return `<div class="page"><div class="pagehead"><div><h1>Hub</h1></div></div><div class="card errbox"><h3>Couldn’t load your Hub</h3><p>${esc(hub.error)}</p><button class="btn secondary" onclick="App.reload()">Try again</button></div></div>`;
     const inbox = unreviewed();
     const all = positions();
     let invested = 0, value = 0, day = 0, prev = 0, usValue = 0, usUSD = 0;
@@ -431,7 +502,7 @@ const App = (() => {
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
         ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? `on ${fmtDate((db.prices[p.symbol].candles.at(-1) || {}).date)}` : 'today'}</span><span class="grow"></span>
           ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : '<div class="px meta">No quote</div>'}
-        ${chart(p.symbol, { range: ui.range, w: 560, h: 220 })}
+        ${chart(p.symbol, { range: ui.range, custom: ui.custom, w: 560, h: 220 })}
       </div>`;
     };
 
@@ -447,7 +518,14 @@ const App = (() => {
     const brokerOpts = [['all', 'All brokers'], ...db.connections.filter((c) => c.status !== 'disconnected').map((c) => [c.broker, BROKERS[c.broker].name])];
     return `<div class="page">
       <div class="pagehead"><div><h1>Hub</h1></div>
-        <div class="actions"><button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button>${API ? '<a class="btn secondary" href="/market.html">📈 Market data</a>' : ''}<button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
+        <div class="actions">${API ? '<a class="btn secondary" href="/">⤒ Import portfolio CSV</a><a class="btn secondary" href="/market.html">📈 Market data</a>'
+          : `<button class="btn secondary" onclick="App.go('#/upload/vested')">⤒ Upload Vested holdings</button><button class="btn secondary" onclick="App.syncNow()">↻ Sync brokers</button>`}<button class="btn primary" onclick="App.openAddStock()">＋ Add stock</button></div></div>
+      ${API && !tracked({ includeHidden: true }).length ? `<div class="card onboard"><h3>Your Hub is empty</h3>
+        <p>Nothing is in the database for you yet. Two ways to fill it:</p>
+        <ol><li><a href="/"><b>Import your portfolio</b></a> from a CSV (Zerodha, INDmoney, Vested holdings in the template format).</li>
+        <li><a href="/market.html"><b>Add US stocks</b></a> on the Market data page to pull their prices from Tiingo${hub.marketData ? '' : ' (start the server with <code>TIINGO_API_KEY</code> set)'}.</li></ol>
+        <button class="btn ghost small" onclick="App.reload()">↻ Reload</button></div>` : ''}
+      ${API && !tracked({ includeHidden: true }).length ? '' : `
 
 
       <div class="kpis">
@@ -456,18 +534,19 @@ const App = (() => {
         <div class="kpi ${inbox.length ? 'tap fired' : ''}" ${inbox.length ? `onclick="App.go('#/inbox')"` : ''}><div class="lbl">Triggers fired</div><div class="val">${inbox.length}</div>
           <div class="sub">${inbox.length ? `${inbox.map((e) => e.symbol).join(', ')} · review ›` : 'Nothing to review'}</div></div>
       </div>
-      <div class="meta" style="margin:-10px 2px 16px">Totals in INR. US holdings converted at ${inr(db.fx.USDINR)} per $ (licensed FX feed, ${rel(db.fx.as_of)}).</div>
+      <div class="meta" style="margin:-10px 2px 16px">Totals in INR. US holdings converted at ${inr(db.fx.USDINR)} per $ (${db.fx.as_of ? `${API ? 'fx_rates' : 'licensed FX feed'}, ${rel(db.fx.as_of)}` : 'fixed rate; set FX_USDINR on the server to change it'}).</div>
 
       <div class="toolbar">
         ${seg([['all', `All (${tracked().length})`], ['attention', `Needs attention (${attention.length})`], ['nothesis', 'No thesis'], ['watch', `Watching (${tracked().filter((p) => !p.held).length})`], ...(hiddenCount ? [['hidden', `Hidden (${hiddenCount})`]] : [])], ui.filter, 'App.setFilter')}
         ${seg([['all', 'All markets'], ['IN', 'India'], ['US', 'US']], ui.market, 'App.setMarket')}
         <select style="width:auto" onchange="App.setBroker(this.value)">${brokerOpts.map(([k, l]) => `<option value="${k}" ${ui.broker === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <span class="spacer"></span>
-        ${ui.view === 'grid' ? seg(Object.keys(RANGE_N).map((k) => [k, k]), ui.range, 'App.setRange') : ''}
+        ${ui.view === 'grid' ? rangeControl('hub') : ''}
         ${seg([['grid', '▦ Charts'], ['table', '☰ Table']], ui.view, 'App.setView')}
       </div>
       ${ui.filter === 'hidden' ? '<div class="meta" style="margin:0 2px 10px">Hidden stocks are still synced from your broker and still count in the totals above. They just don’t get a card on the Hub.</div>' : ''}
-      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? '<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">Search India and US stocks. You don’t need to own it.</div></button>' : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}
+      ${ui.view === 'grid' ? historyNotice(list.map((p) => p.symbol), ui.range, ui.custom) : ''}
+      ${list.length ? (ui.view === 'grid' ? `${chartLegend(true, '<span class="hint">💭 Click any point on a chart to pin a note</span>')}<div class="grid" style="margin-top:12px">${list.map(card).join('')}${ui.filter === 'all' ? `<button class="card add-card" onclick="App.openAddStock()"><span>＋</span>Add a stock to your Hub<div class="meta">${API ? 'Search US stocks and ETFs on the Market data page (Tiingo).' : 'Search India and US stocks.'} You don’t need to own it.</div></button>` : ''}</div>` : table) : '<div class="card"><div class="empty">Nothing matches these filters.</div></div>'}`}
     </div>`;
   };
 
@@ -587,7 +666,7 @@ const App = (() => {
         <li><span class="grow">Average price</span><span class="num">${money(p.average_price, ccy)}</span></li>
         ${q ? `<li><span class="grow">Current value</span><span class="num">${money0(q.value, ccy)}${ccy === 'USD' ? `<div class="meta">≈ ${inr0(toINR(q.value, ccy))}</div>` : ''}</span></li>
         <li><span class="grow">Unrealised P&amp;L</span><span class="num ${cls(q.pnl)}">${signed(q.pnl, ccy)} (${pct(q.pnlPct)})</span></li>` : ''}
-      </ul><div class="notice">Holdings from ${p.lots.map((l) => `${BROKERS[l.broker].name} (${conn(l.broker).method === 'manual_upload' ? `upload, ${rel(conn(l.broker).last_synced_at)}` : 'API'})`).join(', ')}. Price from licensed feed.</div></div>`
+      </ul><div class="notice">Holdings from ${p.lots.map((l) => `${BROKERS[l.broker].name} (${conn(l.broker).method === 'manual_upload' ? `upload, ${rel(conn(l.broker).last_synced_at)}` : 'API'})`).join(', ')}. ${API ? 'Price from Tiingo (end of day).' : 'Price from licensed feed.'}</div></div>`
       : `<div class="card"><h3>Position</h3><p>${th0 && th0.status === 'closed' ? 'You no longer hold this stock. The thesis is kept for your records.' : `You don’t hold ${sym}.${w ? ` On your watchlist since ${fmtDate(w.added_at)}.` : ''}`}</p></div>`;
     const onDash = (p && !isHidden(sym)) || isWatched(sym);
 
@@ -601,8 +680,9 @@ const App = (() => {
       ${open.map((e) => `<div class="banner amber" onclick="App.go('#/review/${e.id}')" style="margin-bottom:14px"><div class="ic">⚑</div><div class="grow"><b>Trigger fired ${rel(e.fired_at)}</b><span>${esc(e.fired_detail)} Review it against your thesis.</span></div><div>›</div></div>`).join('')}
       <div class="card">
         <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) ${isLive(sym) ? `on ${fmtDate((db.prices[sym].candles.at(-1) || {}).date)} close` : 'today'}</span>` : ''}<span class="grow"></span>
-          ${seg(Object.keys(RANGE_N).map((k) => [k, k]), ui.stockRange, 'App.setStockRange')}</div>
-        ${chart(sym, { range: ui.stockRange, w: 1000, h: 300, detailed: true })}
+          ${rangeControl('stock')}</div>
+        ${historyNotice([sym], ui.stockRange, ui.stockCustom)}
+        ${chart(sym, { range: ui.stockRange, custom: ui.stockCustom, w: 1000, h: 300, detailed: true })}
         ${chartLegend(true)}
         <div class="quick-note">
           <span class="qn-ic">💭</span>
@@ -1055,11 +1135,11 @@ const App = (() => {
   // ---------- router ----------
   const TABS = ['home', 'notes', 'triggers', 'inbox', 'brokers', 'account'];
   function render() {
-    const [, route = 'login', arg] = (location.hash || '#/login').split('/');
+    const [, route = 'login', arg] = (location.hash || (API ? '#/home' : '#/login')).split('/'); // no sign-in yet in API mode
     const fn = screens[route] || screens.home;
     for (const k in chartReg) delete chartReg[k];
     ui.bubble = null; $('#bubble').innerHTML = '';
-    const content = fn(decodeURIComponent(arg || ''));
+    const content = API && hub.loading && route !== 'home' && route !== 'login' ? '<div class="page"><div class="card"><div class="empty">Loading from the database…</div></div></div>' : fn(decodeURIComponent(arg || ''));
     const active = TABS.includes(route) ? route : route === 'review' ? 'inbox' : ['upload', 'connect'].includes(route) ? 'brokers' : 'home';
     const y = window.scrollY;
     $('#root').innerHTML = route === 'login' ? content : `<div class="shell">${sidebar(active)}<main class="main">${content}</main></div>`;
@@ -1075,7 +1155,7 @@ const App = (() => {
   // ---------- actions (each stands in for an API call) ----------
   const actions = {
     go, render, renderModal, toastMsg: toast,
-    reset() { db = prep(structuredClone(window.MOCK)); Object.assign(ui, { capture: null, modal: null, review: {}, stockTab: 'thesis', upload: null, market: 'all', broker: 'all', filter: 'all' }); render(); toast('Mock data reset'); },
+    reset() { if (API) return actions.reload(); db = prep(structuredClone(window.MOCK)); Object.assign(ui, { capture: null, modal: null, review: {}, stockTab: 'thesis', upload: null, market: 'all', broker: 'all', filter: 'all' }); render(); toast('Mock data reset'); },
 
     // POST /auth/google | /auth/email
     login() { toast('Signed in (mocked)'); setTimeout(() => go('#/home'), 400); },
@@ -1104,9 +1184,30 @@ const App = (() => {
     setFilter(v) { ui.filter = v; render(); },
     setMarket(v) { ui.market = v; render(); },
     setBroker(v) { ui.broker = v; render(); },
-    setRange(v) { ui.range = v; render(); },
+    // 1M … 5Y, or CUSTOM (opens from/to inputs, prefilled with the range shown now)
+    setRange(v) { if (v === 'CUSTOM' && !ui.custom) ui.custom = currentWindow(ui.range, ui.custom); ui.range = v; render(); },
     setView(v) { ui.view = v; render(); },
-    setStockRange(v) { ui.stockRange = v; render(); },
+    setStockRange(v) { if (v === 'CUSTOM' && !ui.stockCustom) ui.stockCustom = currentWindow(ui.stockRange, ui.stockCustom); ui.stockRange = v; render(); },
+    applyRange(scope) {
+      const from = ($(`#${scope}-from`) || {}).value, to = ($(`#${scope}-to`) || {}).value;
+      if (!from || !to) return toast('Pick both a start and an end date');
+      if (from >= to) return toast('The start date must be before the end date');
+      if (scope === 'hub') ui.custom = { from, to }; else ui.stockCustom = { from, to };
+      render();
+    },
+    // API mode: fetch older history from Tiingo (POST /api/market/refresh { ticker?, years }) and reload
+    async loadHistory(tickers, years) {
+      const list = tickers ? tickers.split(',') : [null];
+      toast(`Fetching ${years} year${years > 1 ? 's' : ''} of prices from Tiingo…`);
+      const bad = [];
+      for (const t of list) {
+        try { const r = await api('/api/market/refresh', t ? { ticker: t, years } : { years }); (r.results || []).filter((x) => !x.ok).forEach((x) => bad.push(`${x.symbol}: ${x.error}`)); }
+        catch (e) { bad.push(e.message); }
+      }
+      await loadHub();
+      toast(bad.length ? `Some fetches failed. ${esc(bad.join(' · '))}` : 'Price history updated');
+    },
+    async reload() { hub.loading = true; render(); await loadHub(); },
     openStock(sym) { ui.stockTab = 'thesis'; go(`#/stock/${sym}`); },
     stockTab(k) { ui.stockTab = k; render(); },
 
@@ -1228,7 +1329,8 @@ const App = (() => {
       const th = thesisBySym(se.symbol);
       const p = position(se.symbol);
       const what = se.type === 'BUY' ? `Added ${se.quantity} shares${se.price ? ` at ${money(se.price, se.currency)}` : ''} on ${BROKERS[se.broker].name}.` : `Sold ${se.quantity} shares on ${BROKERS[se.broker].name}.`;
-      db.notes.push({ id: id('n'), thesis_id: th.id, created_at: NOW.toISOString(), kind: 'text', stance: c.stance, body: `${what} ${c.text}`.trim() });
+      const tn = { id: id('n'), thesis_id: th.id, symbol: se.symbol, created_at: stamp(), kind: 'text', stance: c.stance, body: `${what} ${c.text}`.trim() };
+      db.notes.push(tn); persistNote(tn);
       const decision = se.type === 'BUY' ? 'added' : p ? 'trimmed' : 'sold';
       db.decisions.push({ id: id('d'), thesis_id: th.id, trigger_event_id: null, decision, comment: `${what} ${c.text}`.trim(), created_at: NOW.toISOString() });
       if (decision === 'sold') {
@@ -1250,6 +1352,7 @@ const App = (() => {
     saveNote() {
       const m = ui.modal;
       if (!m.body.trim()) return toast('Write something first');
+      if (m.kind2 === 'link' && !/^https?:\/\/\S+$/i.test((m.url || '').trim())) return toast('Add the link (starting with https://)');
       const trig = addNote(m.sym, { kind: m.kind2, stance: m.stance, body: m.body, url: m.url || undefined });
       afterNote(m.sym, trig, 'Note saved', true);
     },
@@ -1278,7 +1381,7 @@ const App = (() => {
     },
 
     // ----- dashboard membership: PUT /dashboard -----
-    openAddStock() { ui.modal = { kind: 'addstock', q: '' }; renderModal(); setTimeout(() => { const i = $('#as-q'); if (i) i.focus(); }, 0); },
+    openAddStock() { if (API) { location.href = '/market.html'; return; } ui.modal = { kind: 'addstock', q: '' }; renderModal(); setTimeout(() => { const i = $('#as-q'); if (i) i.focus(); }, 0); },
     searchStocks(v) { ui.modal.q = v; $('#as-results').innerHTML = addStockResults(v); },
     addToDashboard(sym) {
       if (position(sym)) db.dashboard.hidden = db.dashboard.hidden.filter((x) => x !== sym);
@@ -1295,7 +1398,7 @@ const App = (() => {
         const w = db.dashboard.watchlist.find((x) => x.symbol === sym);
         db.dashboard.watchlist = db.dashboard.watchlist.filter((x) => x.symbol !== sym);
         const wasLive = isLive(sym);
-        if (wasLive) { liveCall('/api/market/untrack', { ticker: sym }); window.MOCK.dashboard.watchlist = window.MOCK.dashboard.watchlist.filter((x) => x.symbol !== sym); }
+        if (wasLive) liveCall('/api/market/untrack', { ticker: sym });
         render();
         if (!silent) toast(`${sym} removed from the Hub. Its notes${thesisBySym(sym) ? ' and thesis' : ''} are kept.`, () => {
           db.dashboard.watchlist.push(w); if (wasLive) liveCall('/api/market/track', { ticker: sym }); render();
@@ -1391,8 +1494,9 @@ const App = (() => {
   function addNote(sym, fields) {
     const th0 = thesisBySym(sym);
     const th = th0 && th0.status !== 'closed' ? th0 : null;
-    const note = { id: id('n'), thesis_id: th ? th.id : null, symbol: sym, created_at: NOW.toISOString(), ...fields };
+    const note = { id: id('n'), thesis_id: th ? th.id : null, symbol: sym, created_at: stamp(), ...fields };
     db.notes.push(note);
+    persistNote(note);
     if (!th) return null;
     if (fields.stance === 'weakens' && th.status === 'intact') th.status = 'weakening';
     const prop = proposeFromNote(fields.body, position(sym), ccyOf(sym));
@@ -1400,6 +1504,22 @@ const App = (() => {
     const trig = { id: id('t'), thesis_id: th.id, symbol: sym, status: 'proposed', origin_note_id: note.id, created_at: NOW.toISOString(), runs_on: runsOnFor(prop.type, sym), ...prop };
     db.triggers.push(trig);
     return trig;
+  }
+  // API mode: save the note to Postgres (POST /api/notes). Shown at once; takes the server id when saved,
+  // and is taken back out with a message if the server refuses it.
+  function persistNote(note) {
+    if (!API) return;
+    const tmp = note.id;
+    api('/api/notes', { symbol: note.symbol, kind: note.kind, stance: note.stance, body: note.body, url: note.url, anchor: note.anchor })
+      .then(({ note: saved }) => {
+        Object.assign(note, { id: saved.id, created_at: saved.created_at });
+        db.triggers.forEach((t) => { if (t.origin_note_id === tmp) t.origin_note_id = saved.id; });
+      })
+      .catch((e) => {
+        db.notes = db.notes.filter((n) => n !== note);
+        render();
+        toast(`Note not saved: ${esc(e.message)}`);
+      });
   }
   // after saving: stay where the user is (dashboard or stock page); show an AI trigger proposal if there is one
   function afterNote(sym, trig, msg, stay) {
@@ -1439,6 +1559,6 @@ const App = (() => {
   }
 
   render();
-  loadLive();
+  loadHub();
   return actions;
 })();

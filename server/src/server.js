@@ -9,6 +9,8 @@
 //   GET  /api/market/status          { configured }
 //   GET  /api/market/search?q=       ticker/name search (US stocks + ETFs)
 //   POST /api/market/track           { ticker, years } -> pull history into price_candles, add to Hub
+//   GET  /api/hub                    -> holdings, prices, notes for the web app
+//   POST /api/notes                  { symbol, kind, stance, body, url?, anchor? } -> save a note
 //   POST /api/market/refresh         { ticker? }       -> fetch new days for one ticker or every tracked one
 //   POST /api/market/untrack         { ticker }        -> remove from Hub (price history is kept)
 //   GET  /api/market/tracked         Hub stocks with Tiingo data: quote + last ~420 daily closes
@@ -28,6 +30,7 @@ import { parseImport, TEMPLATE, MAX_BYTES } from './csv.js';
 import { plan, commit, StaleError } from './importer.js';
 import { createTiingo } from './tiingo.js';
 import { trackTicker, trackedForHub, untrack } from './market.js';
+import { loadHub, createNote, deleteNote } from './hub.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const STATIC = { '/mock/': join(here, '../../ui-mock'), '/': join(here, '../public') };
@@ -137,7 +140,7 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
         : (await withUser(pool, userId, (c) => trackedForHub(c, userId, { days: 1 }))).map((t) => t.symbol).slice(0, 25);
       const results = [];
       for (const t of tickers) { // sequential: Tiingo's free tier limits requests per hour
-        try { results.push({ ok: true, ...(await trackTicker(pool, tiingo, userId, t, { addToHub: false })) }); }
+        try { results.push({ ok: true, ...(await trackTicker(pool, tiingo, userId, t, { addToHub: false, years: body.years })) }); }
         catch (e) { results.push({ ok: false, symbol: t, error: e.message }); if (e.status === 429) break; }
       }
       send(res, 200, { results });
@@ -153,6 +156,25 @@ export function createServer({ pool, tiingo = createTiingo(), devUserEmail = pro
     'GET /api/market/tracked': async (req, res) => {
       const userId = await resolveUser();
       send(res, 200, { provider: 'Tiingo', tracked: await withUser(pool, userId, (c) => trackedForHub(c, userId)) });
+    },
+
+    // Hub data (holdings, prices, notes) in the shape the web app uses. No mock data.
+    'GET /api/hub': async (req, res) => {
+      const userId = await resolveUser();
+      send(res, 200, { ok: true, market_data: tiingo.configured, ...(await withUser(pool, userId, (c) => loadHub(c, userId))) });
+    },
+
+    'POST /api/notes': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      send(res, 201, { ok: true, note: await withUser(pool, userId, (c) => createNote(c, userId, body)) });
+    },
+
+    'POST /api/notes/delete': async (req, res) => {
+      const body = await readJSON(req);
+      const userId = await resolveUser();
+      const n = await withUser(pool, userId, (c) => deleteNote(c, userId, body.id));
+      send(res, n ? 200 : 404, n ? { ok: true } : { ok: false, error: 'Note not found.' });
     },
   });
 

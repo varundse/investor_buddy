@@ -299,3 +299,15 @@ ul.clean li > span.meta:last-child { text-align: right; max-width: 65%; }
 .trade-tag.buy { background: #eaf2fe; border-color: #c9dcfb; color: #1f4fa8; }
 .trade-tag.sell { background: #fdf0e7; border-color: #f5d3bb; color: #9a4a12; }
 .trade-tag .tt-broker { color: var(--ink-3); }
+
+/* ---- chart range control (1M … 5Y, Custom) ---- */
+.rangectl { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.daterange { display: inline-flex; align-items: center; gap: 6px; }
+.daterange input[type="date"] { width: auto; padding: 5px 8px; font-size: 13px; }
+.histnote { margin: 0 2px 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* ---- served by the server (database mode) ---- */
+.liveflag { display: inline-block; font-size: 10px; background: #1d7f47; color: #fff; padding: 2px 6px; border-radius: 4px; font-weight: 600; letter-spacing: .04em; }
+.onboard { margin-bottom: 16px; }
+.onboard ol { margin: 6px 0 10px; padding-left: 20px; line-height: 1.7; }
+.errbox { border-color: #e7b3b3; background: #fdf3f3; }
+a.btn { text-decoration: none; }

@@ -32,9 +32,10 @@ async function refreshQuote(client, instrumentId) {
 
 /**
  * Fetch (or top up) history for one ticker and add it to the user's Hub.
- * years: how much history to pull the first time (1–10). Later calls only fetch new days.
+ * years: how much history to pull (1–10, default 2 the first time). Later calls fetch only new days, or backfill
+ * when `years` reaches further back than the stored history.
  */
-export async function trackTicker(pool, tiingo, userId, rawTicker, { years = 2, addToHub = true, today = new Date() } = {}) {
+export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addToHub = true, today = new Date() } = {}) {
   const ticker = String(rawTicker || '').trim().toUpperCase();
   const meta = await tiingo.meta(ticker); // throws 400/404 for bad tickers
   if (!meta || !meta.startDate) throw new TiingoError(`Tiingo has no price data for ${ticker}.`, 404);
@@ -47,11 +48,15 @@ export async function trackTicker(pool, tiingo, userId, rawTicker, { years = 2, 
     `INSERT INTO instruments (symbol, exchange, name, currency) VALUES ($1, $2, $3, 'USD')
      ON CONFLICT (exchange, symbol) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
     [symbol, exchange, (meta.name || symbol).slice(0, 200)])).rows[0];
-  const last = (await pool.query('SELECT max(trade_date)::text AS d FROM price_candles WHERE instrument_id = $1 AND source = $2', [inst.id, 'tiingo'])).rows[0].d;
+  const have = (await pool.query('SELECT min(trade_date)::text AS first, max(trade_date)::text AS last FROM price_candles WHERE instrument_id = $1 AND source = $2', [inst.id, 'tiingo'])).rows[0];
 
+  // First time: `years` of history (default 2). Later: only new days, unless `years` asks for more history than
+  // is stored (backfill, e.g. the Hub's 3Y/5Y ranges); then re-fetch from that start (upsert makes overlap harmless).
   const yrs = Math.min(10, Math.max(1, Number(years) || 2));
-  const from = last ? addDays(last, -5) // small overlap picks up late corrections
-    : [iso(new Date(today.getTime() - yrs * 365.25 * 86400000)), String(meta.startDate).slice(0, 10)].sort().pop();
+  const wanted = [iso(new Date(today.getTime() - yrs * 365.25 * 86400000)), String(meta.startDate).slice(0, 10)].sort().pop();
+  const from = !have.last ? wanted
+    : years != null && addDays(wanted, 10) < have.first ? wanted
+      : addDays(have.last, -5); // small overlap picks up late corrections
   const rows = await tiingo.prices(symbol, { startDate: from });
 
   const client = await pool.connect();

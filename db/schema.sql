@@ -277,14 +277,13 @@ CREATE TABLE notes (                                        -- GET /notes?symbol
   stance          note_stance NOT NULL DEFAULT 'neutral',
   body            text NOT NULL,                            -- text, link title, caption, or voice transcript
   url             text,
-  attachment_key  text,                                     -- object-storage key for screenshot / voice audio
+  attachment_key  text,                                     -- object-storage key for screenshot / voice audio (optional until upload exists)
   anchor_date     date,                                     -- pinned to a chart point (thought bubble)
   anchor_price    numeric(18,4),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
   search_tsv      tsvector GENERATED ALWAYS AS (to_tsvector('english', body)) STORED,
   CHECK (kind <> 'link' OR url IS NOT NULL),
-  CHECK (kind NOT IN ('screenshot', 'voice') OR attachment_key IS NOT NULL),
   CHECK ((anchor_date IS NULL) = (anchor_price IS NULL))
 );
 CREATE INDEX notes_user_instrument_idx ON notes (user_id, instrument_id, created_at DESC);
