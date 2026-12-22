@@ -3,6 +3,11 @@
 `schema.sql` is the PostgreSQL schema (15+) behind the UI mock's draft API contract (`../ui-mock/data.js`).
 Everything lives in schema `ib`. Load with `psql -f schema.sql` (one transaction, no extensions needed).
 
+**Migrations.** `migrations/NNN_*.sql` bring a database created from an older `schema.sql` up to date. Each is idempotent,
+and `schema.sql` already includes them all. Apply with `npm run db:migrate` in `server/`:
+- `001_market_data.sql`: Tiingo exchanges and OHLCV/source columns on `price_candles`
+- `002_notes_without_attachments.sql`: screenshot/voice notes no longer require `attachment_key` (the app saves the caption or transcript before file upload exists)
+
 ## Mock → tables
 
 | Mock key (`data.js`) | Table(s) |

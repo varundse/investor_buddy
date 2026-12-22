@@ -81,8 +81,10 @@
 
   const prices = {};
   const quotes = {};
+  // Extend every series back ~5 years (for the 3Y / 5Y chart ranges): older anchors at a lower price.
+  const back = (a) => [[1830, +(a[0][1] * 0.58).toFixed(1)], [1300, +(a[0][1] * 0.74).toFixed(1)], [800, +(a[0][1] * 0.86).toFixed(1)], ...a];
   for (const [sym, a] of Object.entries(ANCHORS)) {
-    const c = series(sym, a);
+    const c = series(sym, back(a));
     prices[sym] = { symbol: sym, currency: CURRENCY[sym] || 'INR', source: 'licensed_feed', candles: c };
     quotes[sym] = { currency: CURRENCY[sym] || 'INR', ltp: c[c.length - 1].close, prev_close: c[c.length - 2].close, as_of: '2026-12-11T10:30:00+05:30' };
   }

@@ -35,9 +35,11 @@ export function explainDbError(e) {
   if (e && e.code === '28000') return `Database refused the login (${m}). Check the user name in DATABASE_URL.`;
   if (e && e.code === '3D000') return `${m}. Create it first (e.g. createdb investor_buddy) or fix the database name in DATABASE_URL.`;
   if (e && e.code === 'ECONNREFUSED') return 'Cannot reach PostgreSQL at the host/port in DATABASE_URL. Is it running?';
+  if (e && e.code === '23514' && /notes/.test(m))
+    return 'Database schema is out of date for notes. Run: npm run db:migrate';
   if (e && e.code === '42P01') return 'Database tables are missing. Run: npm run db:init';
   if (e && (e.code === '42703' || e.code === '22P02' && /exchange_code/.test(m)))
-    return 'Database schema is out of date. Run: psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql';
+    return 'Database schema is out of date. Run: npm run db:migrate';
   return null;
 }
 
@@ -49,7 +51,11 @@ export async function checkDatabase(pool) {
     if (!cols.rows.length) return ['Schema "ib" not found. Run: npm run db:init'];
     const have = new Set(cols.rows.map((r) => r.column_name));
     if (!have.has('source') || !have.has('adj_close'))
-      return ['Schema is older than the market-data feature. Run: psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql'];
+      return ['Schema is older than the market-data feature. Run: npm run db:migrate'];
+    const old = await pool.query(
+      `SELECT 1 FROM pg_constraint WHERE conrelid = 'ib.notes'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%attachment_key%'`);
+    if (old.rowCount)
+      return ['Notes need a schema update. Run: npm run db:migrate'];
     return [];
   } catch (e) {
     return [explainDbError(e) || e.message];

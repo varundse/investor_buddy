@@ -20,7 +20,7 @@ try {
     const n = (await client.query("SELECT count(*)::int n FROM information_schema.tables WHERE table_schema = 'ib' AND table_type = 'BASE TABLE'")).rows[0].n;
     console.log(`Schema "ib" already exists in database "${db.db}" with ${n} tables. Nothing to do.`);
     console.log('To recreate it (ERASES ALL DATA in ib): npm run db:init -- --reset');
-    console.log('If it was created before the market-data feature: psql "$DATABASE_URL" -f ../db/migrations/001_market_data.sql');
+    console.log('To update an older schema without losing data: npm run db:migrate');
   } else {
     if (exists) { await client.query('DROP SCHEMA ib CASCADE'); console.log('Dropped schema "ib".'); }
     await client.query(sql);
