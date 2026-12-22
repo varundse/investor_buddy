@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Market data — Investor Buddy</title>
+  <link rel="stylesheet" href="/mock/styles.css">
+  <link rel="stylesheet" href="/import.css">
+</head>
+<body>
+  <div class="page narrow imp">
+    <nav class="topnav"><a href="/mock/index.html#/home">← Hub</a><a href="/market.html" class="on">Market data</a><a href="/">Import portfolio</a></nav>
+    <div class="pagehead">
+      <div><h1>Market data</h1><div class="sub">Pick a ticker to pull its daily prices from Tiingo into the database. It then appears as a card on your Hub.</div></div>
+      <div class="actions"><button class="btn secondary" id="refreshAll">↻ Refresh all</button></div>
+    </div>
+
+    <div id="notConfigured"></div>
+
+    <div class="card">
+      <h3>Add a stock</h3>
+      <p>US-listed stocks and ETFs (NASDAQ, NYSE, NYSE Arca, NYSE American, Cboe). Tiingo doesn't cover NSE/BSE.</p>
+      <div class="searchrow">
+        <input id="q" type="search" placeholder="Search ticker or company, e.g. AAPL or Apple" autocomplete="off" maxlength="40">
+        <select id="years" title="History to pull the first time">
+          <option value="1">1 year</option><option value="2" selected>2 years</option><option value="5">5 years</option><option value="10">10 years</option>
+        </select>
+      </div>
+      <div id="results"></div>
+    </div>
+
+    <div id="msg"></div>
+
+    <div class="section-title">Tracked stocks</div>
+    <div id="tracked"><div class="meta">Loading…</div></div>
+    <p class="notice">End-of-day prices from Tiingo, usually updated around 5:30 PM New York time. Refreshing fetches only new days.
+      Tiingo's free plan limits requests per hour, so search waits until you stop typing.</p>
+  </div>
+  <script src="/market.js"></script>
+</body>
+</html>

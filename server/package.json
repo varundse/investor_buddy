@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/server.js",
     "db:init": "node scripts/init-db.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {
     "pg": "^8.13.0"

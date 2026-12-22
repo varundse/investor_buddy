@@ -3,7 +3,10 @@ import pg from 'pg';
 // numeric -> string by default; keep it that way (no float rounding) and convert where needed.
 export function createPool(connectionString = process.env.DATABASE_URL) {
   if (!connectionString) throw new Error('DATABASE_URL is not set');
-  return new pg.Pool({ connectionString, max: 10, options: '-c search_path=ib,public' });
+  const pool = new pg.Pool({ connectionString, max: 10, options: '-c search_path=ib,public' });
+  // An idle client losing its connection (DB restart, network blip) must not crash the server.
+  pool.on('error', (e) => console.error('postgres pool error:', e.message));
+  return pool;
 }
 
 /** Run fn(client) in a transaction scoped to one user (row-level security reads app.user_id). */
