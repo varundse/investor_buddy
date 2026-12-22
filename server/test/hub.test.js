@@ -126,6 +126,20 @@ test('notes are saved, validated, returned on the Hub and private to the user', 
     [['MSFT', 'text', 'strengthens', null], ['MSFT', 'text', 'neutral', 'buy'], ['TITAN', 'voice', 'weakens', null], ['MSFT', 'link', 'neutral', null]]);
   assert.equal(data.notes[0].anchor, undefined);
 
+  // edit: text, type and stance; partial updates; validation; only your own notes
+  const u1 = await call(a.base, '/api/notes/update', { id: n2.data.note.id, body: ' Edited text ', intent: 'sell' });
+  assert.equal(u1.status, 200, JSON.stringify(u1.data));
+  assert.deepEqual([u1.data.note.body, u1.data.note.intent, u1.data.note.stance, u1.data.note.symbol], ['Edited text', 'sell', 'neutral', 'MSFT']);
+  assert.deepEqual(u1.data.note.anchor, { date: '2026-11-02', price: 412.5 }); // anchor kept
+  const u2 = await call(a.base, '/api/notes/update', { id: n2.data.note.id, stance: 'weakens' });
+  assert.deepEqual([u2.data.note.body, u2.data.note.intent, u2.data.note.stance], ['Edited text', 'sell', 'weakens']);
+  assert.equal((await call(a.base, '/api/notes/update', { id: n2.data.note.id, intent: 'hold' })).status, 422);
+  assert.equal((await call(a.base, '/api/notes/update', { id: n2.data.note.id, body: '  ' })).status, 422);
+  assert.equal((await call(a.base, '/api/notes/update', { id: n2.data.note.id })).status, 400);
+  assert.equal((await call(b.base, '/api/notes/update', { id: n2.data.note.id, body: 'hijack' })).status, 404);
+  const u3 = await call(a.base, '/api/notes/update', { id: n2.data.note.id, body: 'Pinned', intent: 'buy', stance: 'neutral' }); // back for the checks below
+  assert.equal(u3.data.note.intent, 'buy');
+
   const other = await call(b.base, '/api/hub');
   assert.deepEqual(other.data.notes, []); // RLS + user filter
   assert.equal((await call(b.base, '/api/notes/delete', { id: n1.data.note.id })).status, 404); // not theirs

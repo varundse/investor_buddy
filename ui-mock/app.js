@@ -177,7 +177,7 @@ const App = (() => {
   const INTENT_LABEL = Object.fromEntries(INTENTS);
   const intentTag = (n) => (INTENT_LABEL[n.intent] ? `<span class="intent-tag ${n.intent}">${INTENT_LABEL[n.intent]}</span>` : '');
   // right-hand side of a note: Buy / Sell / FYI tag, then the stance
-  const noteTags = (n) => `<span class="note-tags">${intentTag(n)}<span class="pill ${n.stance}">${n.stance}</span></span>`;
+  const noteTags = (n) => `<span class="note-tags">${intentTag(n)}${n.stance && n.stance !== 'neutral' ? `<span class="pill ${n.stance}">${n.stance}</span>` : ''}</span>`;
   const KIND_ICON = { text: '✎', link: '🔗', screenshot: '🖼', voice: '🎙' };
   const DECISION_LABEL = { hold: 'Hold', revise: 'Revise thesis', plan_to_sell: 'Plan to sell', snooze: 'Snooze', added: 'Added shares', trimmed: 'Trimmed', sold: 'Sold' };
   // Price triggers go to Kite only for NSE/BSE stocks with Zerodha connected; everything else uses Investor Buddy's price watch.
@@ -337,7 +337,7 @@ const App = (() => {
     if (!c) return;
     const svg = el.querySelector('svg');
     const r = svg.getBoundingClientRect();
-    const i = chartIndexAt(c, svg, ev.clientX);
+    const i = pickIndex(c, svg, ev);
     const p = c.pts[i];
     const px = c.x(i), py = c.y(p.close);
     const xh = el.querySelector('.xhair'); xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.style.display = '';
@@ -345,7 +345,7 @@ const App = (() => {
     const tip = el.querySelector('.tip');
     const vsAvg = c.avg ? ` · <span>${pct((p.close / c.avg - 1) * 100)} vs avg</span>` : '';
     const notes = (c.noteAt[i] || []).map((n) => `<div style="margin-top:4px;opacity:.9">${tradesOnNoteDay(n).map((g) => `<b>${g.side === 'BUY' ? 'Bought' : 'Sold'} ${g.quantity}${g.avg != null ? ` @ ${money(g.avg, c.ccy)}` : ''}</b> · `).join('')}${n.intent ? `<b>${INTENT_LABEL[n.intent]}</b> · ` : ''}${KIND_ICON[n.kind]} ${esc(n.body.slice(0, 80))}${n.body.length > 80 ? '…' : ''}</div>`).join('');
-    tip.innerHTML = `${fmtDate(p.date)}<br><b>${money(p.close, c.ccy)}</b>${vsAvg}${notes}<div class="tip-hint">💭 Click to add a note here</div>`;
+    tip.innerHTML = `${fmtDate(p.date)}<br><b>${money(p.close, c.ccy)}</b>${vsAvg}${notes}<div class="tip-hint">${c.noteAt[i] ? '✎ Click to edit, or add another note' : '💭 Click to add a note here'}</div>`;
     tip.style.display = '';
     tip.style.left = `${Math.max(70, Math.min(r.width - 70, (px * r.width) / c.w))}px`;
     tip.style.top = `${(py * r.height) / c.h - 10}px`;
@@ -353,11 +353,24 @@ const App = (() => {
   document.addEventListener('pointermove', onChartMove);
 
   // ---------- click a chart point -> thought-bubble note ----------
+  // Index under the pointer, snapped to a note dot within ~10px so dots are easy to hit.
+  function pickIndex(c, svg, ev) {
+    const i = chartIndexAt(c, svg, ev.clientX);
+    const r = svg.getBoundingClientRect();
+    const vx = ((ev.clientX - r.left) * c.w) / r.width, vy = ((ev.clientY - r.top) * c.h) / r.height;
+    let best = null, bd = 11;
+    for (const k of Object.keys(c.noteAt)) {
+      const d = Math.hypot(c.x(+k) - vx, (c.y(c.pts[+k].close) - vy) * 0.6);
+      if (d < bd) { bd = d; best = +k; }
+    }
+    return best ?? i;
+  }
   function chartIndexAt(c, svg, clientX) {
     const r = svg.getBoundingClientRect();
     const vx = ((clientX - r.left) * c.w) / r.width;
     return Math.max(0, Math.min(c.pts.length - 1, Math.round(((vx - c.L) / c.pw) * (c.pts.length - 1))));
   }
+  // Thought bubble at a chart point: pin a new note, or edit / delete the notes already on that day.
   function openBubble(el, c, i) {
     const svg = el.querySelector('svg');
     const r = svg.getBoundingClientRect();
@@ -366,21 +379,45 @@ const App = (() => {
     const py = r.top + (c.y(p.close) * r.height) / c.h + window.scrollY;
     document.querySelectorAll('.chart .pin').forEach((x) => { x.style.display = 'none'; });
     const pin = el.querySelector('.pin'); pin.setAttribute('cx', c.x(i)); pin.setAttribute('cy', c.y(p.close)); pin.style.display = '';
-    ui.bubble = { sym: c.sym, date: p.date, price: p.close, ccy: c.ccy, stance: 'neutral', intent: 'fyi' };
-    const th = thesisBySym(c.sym);
     const W = 320;
     const left = Math.max(12, Math.min(document.documentElement.clientWidth - W - 12, px - W / 2));
     const above = py - window.scrollY > 300;
-    $('#bubble').innerHTML = `<div class="bubble ${above ? 'above' : 'below'}" style="left:${left}px;top:${above ? py - 18 : py + 18}px;width:${W}px">
-      <div class="bubble-tail" style="left:${px - left - 9}px"><i></i><i></i></div>
-      <div class="row between"><b>💭 ${c.sym} · ${fmtDate(p.date)}</b><span class="meta num">${money(p.close, c.ccy)}</span></div>
+    const here = (c.noteAt[i] || []).map((n) => n.id);
+    ui.bubble = { sym: c.sym, date: p.date, price: p.close, ccy: c.ccy, here, geo: { W, left, above, px, py } };
+    if (here.length === 1) editState(here[0]); else if (here.length) ui.bubble.mode = 'list'; else newState();
+    renderBubble();
+  }
+  const newState = () => Object.assign(ui.bubble, { mode: 'new', editId: null, body: '', intent: 'fyi', stance: 'neutral' });
+  function editState(nid) {
+    const n = db.notes.find((x) => x.id === nid);
+    if (!n) return newState();
+    Object.assign(ui.bubble, { mode: 'edit', editId: n.id, body: n.body, intent: n.intent || null, stance: n.stance || 'neutral' });
+  }
+  function renderBubble() {
+    const b = ui.bubble; if (!b) return;
+    const { W, left, above, px, py } = b.geo;
+    const th = thesisBySym(b.sym);
+    const head = `<div class="row between"><b>💭 ${esc(b.sym)} · ${fmtDate(b.date)}</b><span class="meta num">${money(b.price, b.ccy)}</span></div>`;
+    let body;
+    if (b.mode === 'list') {
+      const notes = b.here.map((nid) => db.notes.find((n) => n.id === nid)).filter(Boolean);
+      body = `<div class="intent-lbl">${notes.length} notes on this day</div>
+        <div class="bubble-list">${notes.map((n) => `<div class="bubble-note">${intentTag(n)}<span class="grow">${esc(n.body.slice(0, 70))}${n.body.length > 70 ? '…' : ''}</span>
+          <button class="btn ghost small" onclick="App.bubbleEdit('${esc(n.id)}')">Edit</button></div>`).join('')}</div>
+        <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn small secondary" onclick="App.closeBubble()">Close</button><button class="btn small primary" onclick="App.bubbleNew()">＋ Add a note here</button></div>`;
+    } else {
+      const editing = b.mode === 'edit';
+      body = `${editing ? `<div class="meta" style="margin-top:4px">Editing your note${b.here.length > 1 ? ` · <a href="javascript:void 0" onclick="App.bubbleList()">all ${b.here.length} notes here</a>` : ''}</div>` : ''}
       <div class="intent-lbl">This note is about</div>
-      <div class="seg full intent-seg" role="radiogroup" aria-label="Note type">${INTENTS.map(([k, l]) => `<button class="${k} ${k === 'fyi' ? 'on' : ''}" role="radio" aria-checked="${k === 'fyi'}" onclick="App.bubbleIntent('${k}')">${l}</button>`).join('')}</div>
-      <textarea id="bubble-text" placeholder="What are you thinking at this point?" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter')App.saveBubble()"></textarea>
-      ${th ? `<div class="stance-seg">${seg([['strengthens', '＋ Stronger'], ['neutral', 'Neutral'], ['weakens', '－ Weaker']], 'neutral', 'App.bubbleStance', true)}</div>` : '<div class="meta">No thesis yet. The note is kept on this stock.</div>'}
-      <div class="row" style="justify-content:flex-end;margin-top:10px"><span class="meta grow">⌘↵ to save</span><button class="btn small secondary" onclick="App.closeBubble()">Cancel</button><button class="btn small primary" onclick="App.saveBubble()">Pin note</button></div>
-    </div>`;
-    setTimeout(() => { const t = $('#bubble-text'); if (t) t.focus(); }, 0);
+      <div class="seg full intent-seg" role="radiogroup" aria-label="Note type">${INTENTS.map(([k, l]) => `<button class="${k} ${k === b.intent ? 'on' : ''}" role="radio" aria-checked="${k === b.intent}" onclick="App.bubbleIntent('${k}')">${l}</button>`).join('')}</div>
+      <textarea id="bubble-text" placeholder="What are you thinking at this point?" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter')App.saveBubble()">${esc(b.body)}</textarea>
+      ${th ? `<div class="stance-seg">${seg([['strengthens', '＋ Stronger'], ['neutral', 'Neutral'], ['weakens', '－ Weaker']], b.stance, 'App.bubbleStance', true)}</div>` : editing ? '' : '<div class="meta">No thesis yet. The note is kept on this stock.</div>'}
+      <div class="row" style="margin-top:10px">${editing ? '<button class="btn ghost small danger" onclick="App.deleteBubbleNote()">Delete</button>' : ''}<span class="meta grow">⌘↵ to save</span>
+        <button class="btn small secondary" onclick="App.closeBubble()">Cancel</button><button class="btn small primary" onclick="App.saveBubble()">${editing ? 'Save changes' : 'Pin note'}</button></div>`;
+    }
+    $('#bubble').innerHTML = `<div class="bubble ${above ? 'above' : 'below'}" style="left:${left}px;top:${above ? py - 18 : py + 18}px;width:${W}px">
+      <div class="bubble-tail" style="left:${px - left - 9}px"><i></i><i></i></div>${head}${body}</div>`;
+    setTimeout(() => { const t = $('#bubble-text'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 0);
   }
   function closeBubble() { ui.bubble = null; $('#bubble').innerHTML = ''; document.querySelectorAll('.chart .pin').forEach((x) => { x.style.display = 'none'; }); }
   // capture phase so a click on a card's chart opens the bubble instead of opening the stock page
@@ -390,7 +427,7 @@ const App = (() => {
     if (!el) { if (ui.bubble) closeBubble(); return; }
     const c = chartReg[el.dataset.cid]; if (!c) return;
     ev.stopPropagation(); ev.preventDefault();
-    openBubble(el, c, chartIndexAt(c, el.querySelector('svg'), ev.clientX));
+    openBubble(el, c, pickIndex(c, el.querySelector('svg'), ev));
   }, true);
   window.addEventListener('resize', () => ui.bubble && closeBubble());
 
@@ -1398,9 +1435,24 @@ const App = (() => {
       const t = $('#bubble-text'); if (t) t.focus();
     },
     closeBubble,
+    bubbleEdit(nid) { editState(nid); renderBubble(); },
+    bubbleNew() { newState(); renderBubble(); },
+    bubbleList() { ui.bubble.mode = 'list'; renderBubble(); },
+    deleteBubbleNote() {
+      const n = db.notes.find((x) => x.id === ui.bubble.editId);
+      if (!n || !confirm('Delete this note? This can’t be undone.')) return;
+      closeBubble();
+      removeNote(n);
+    },
     saveBubble() {
       const b = ui.bubble; const body = ($('#bubble-text') || {}).value || '';
       if (!body.trim()) return toast('Write something first');
+      if (b.mode === 'edit') {
+        const n = db.notes.find((x) => x.id === b.editId);
+        closeBubble();
+        if (n) editNote(n, { body: body.trim(), intent: b.intent, stance: b.stance });
+        return;
+      }
       const trig = addNote(b.sym, { kind: 'text', stance: b.stance, intent: b.intent, body: body.trim(), anchor: { date: b.date, price: b.price } });
       closeBubble();
       afterNote(b.sym, trig, `💭 ${INTENT_LABEL[b.intent]} note pinned to ${fmtDate(b.date)}`, true);
@@ -1546,6 +1598,26 @@ const App = (() => {
         render();
         toast(`Note not saved: ${esc(e.message)}`);
       });
+  }
+  // Edit a note in place (API mode: POST /api/notes/update). Shown at once; put back if the server refuses.
+  const savedId = (nid) => !API || /^[0-9a-f-]{36}$/i.test(nid);
+  function editNote(n, changes) {
+    if (!savedId(n.id)) return toast('This note is still being saved. Try again in a moment.');
+    const before = { body: n.body, intent: n.intent, stance: n.stance };
+    Object.assign(n, changes);
+    render(); toast('Note updated');
+    if (!API) return;
+    api('/api/notes/update', { id: n.id, ...changes })
+      .then(({ note: saved }) => Object.assign(n, { body: saved.body, intent: saved.intent, stance: saved.stance }))
+      .catch((e) => { Object.assign(n, before); render(); toast(`Changes not saved: ${esc(e.message)}`); });
+  }
+  // Delete a note (API mode: POST /api/notes/delete).
+  function removeNote(n) {
+    if (!savedId(n.id)) return toast('This note is still being saved. Try again in a moment.');
+    db.notes = db.notes.filter((x) => x !== n);
+    render(); toast('Note deleted');
+    if (!API) return;
+    api('/api/notes/delete', { id: n.id }).catch((e) => { db.notes.push(n); render(); toast(`Note not deleted: ${esc(e.message)}`); });
   }
   // after saving: stay where the user is (dashboard or stock page); show an AI trigger proposal if there is one
   function afterNote(sym, trig, msg, stay) {

@@ -137,7 +137,12 @@ If a stock has less history stored than its chart's range needs, a line above th
 **More…** for link and voice notes) is written to the `notes` table, including the date and price for notes pinned to the chart.
 They're there after a reload and on the **Notes** page.
 When you pin a note on a chart, choose what it's about: **Buy**, **Sell** or **FYI** (the default). The note's dot on the chart is
-green for Buy, red for Sell and blue for FYI, and the note shows a Buy / Sell / FYI tag on the right in the stock's Notes tab and on the Notes page. If saving fails, the note is removed again and a message says why.
+green for Buy, red for Sell and blue for FYI, and the note shows a Buy / Sell / FYI tag on the right in the stock's Notes tab and on the Notes page.
+The strengthens / weakens tag shows only when a note has one (neutral notes show none).
+
+**Edit or delete a note from the chart.** Click a note's dot: the bubble opens with that note, so you can change its text or its
+Buy / Sell / FYI type and click **Save changes**, or **Delete** it. If a day has several notes, the bubble lists them with **Edit**
+for each and **＋ Add a note here** for a new one. Changes are saved to the database. If saving fails, the note is removed again and a message says why.
 Theses, triggers and the Inbox are not stored in the database yet; changes to them last until you reload.
 
 ### 5. Keep prices up to date
