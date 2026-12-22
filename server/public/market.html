@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="page narrow imp">
-    <nav class="topnav"><a href="/mock/index.html#/home">← Hub</a><a href="/market.html" class="on">Market data</a><a href="/">Import portfolio</a></nav>
+    <nav class="topnav"><a href="/mock/index.html#/home">← Hub</a><a href="/market.html" class="on">Market data</a><a href="/">Import portfolio</a><span class="grow"></span><span data-profile-chip></span></nav>
     <div class="pagehead">
       <div><h1>Market data</h1><div class="sub">Pick a ticker to pull its daily prices from Tiingo into the database. It then appears as a card on your Hub.</div></div>
       <div class="actions"><button class="btn secondary" id="refreshAll">↻ Refresh all</button></div>
@@ -36,6 +36,7 @@
     <p class="notice">End-of-day prices from Tiingo, usually updated around 5:30 PM New York time. Refreshing fetches only new days.
       Tiingo's free plan limits requests per hour, so search waits until you stop typing.</p>
   </div>
+  <script src="/profile.js"></script>
   <script src="/market.js"></script>
 </body>
 </html>

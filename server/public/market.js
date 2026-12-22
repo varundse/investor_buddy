@@ -110,5 +110,5 @@
       $('q').disabled = true; $('refreshAll').disabled = true;
     }
   });
-  loadTracked();
+  IBProfile.ready.then(loadTracked); // only after a profile is chosen
 })();

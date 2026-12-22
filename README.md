@@ -9,6 +9,19 @@ Records **why** you bought each stock and checks that reason over time, across Z
 | `db/` | PostgreSQL schema (`db/schema.sql`). See `db/README.md` |
 | `server/` | Backend: portfolio CSV import and Tiingo market data into PostgreSQL, with upload and market-data pages. See `server/README.md` |
 
+## Profiles
+
+Investor Buddy has **profiles**, like YouTube or Netflix: pick who is using it, and every page (Hub, Notes, Import, Market data)
+shows only that profile's holdings, imports, tracked stocks, notes and Hub. There is no password or sign-in yet.
+
+- The first time you open any page, **Who's using Investor Buddy?** asks you to pick a profile or create one (**＋ Add profile**).
+- The current profile is shown at the top of the Hub sidebar and on the Import and Market data pages. Click it, or **Switch**, to change profile.
+- **Manage profiles** on that screen renames or deletes profiles. Deleting a profile deletes all of its data.
+- The browser remembers the profile (a cookie), so it stays selected after a restart. Another browser can use a different profile at the same time.
+- Stock prices fetched from Tiingo are shared, since they're the same for everyone. Which stocks are on a Hub is per profile.
+
+Data from before profiles existed belongs to the profile named **Dev user**. Rename it in **Manage profiles**.
+
 ## Import your portfolio from a CSV
 
 ### 1. One-time setup
@@ -142,7 +155,9 @@ The strengthens / weakens tag shows only when a note has one (neutral notes show
 
 **Edit or delete a note from the chart.** Click a note's dot: the bubble opens with that note, so you can change its text or its
 Buy / Sell / FYI type and click **Save changes**, or **Delete** it. If a day has several notes, the bubble lists them with **Edit**
-for each and **＋ Add a note here** for a new one. Changes are saved to the database. If saving fails, the note is removed again and a message says why.
+for each and **＋ Add a note here** for a new one. Changes are saved to the database.
+Each note in the stock page's **Notes** tab, and on the **Notes** page, also has **✎ Edit**. It opens the same fields in place
+(text, Buy / Sell / FYI, stance), with **Save changes**, **Cancel** and **Delete**. If saving fails, the note is removed again and a message says why.
 Theses, triggers and the Inbox are not stored in the database yet; changes to them last until you reload.
 
 ### 5. Keep prices up to date
@@ -179,4 +194,4 @@ TEST_DATABASE_URL=postgres://localhost:5432/ib_test npm test   # + database/API 
 `TEST_DATABASE_URL` must be a **throwaway** database: the tests drop and recreate schema `ib` in it
 (`createdb ib_test` first). The tests never call the real Tiingo API.
 
-> Sign-in is not built yet: the server acts as a single local dev user. Don't expose it to the internet.
+> Sign-in is not built yet: anyone who can open the server can pick any profile. Don't expose it to the internet.

@@ -107,5 +107,5 @@
   ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
-  loadHoldings();
+  IBProfile.ready.then(loadHoldings); // only after a profile is chosen: everything here is that profile's
 })();

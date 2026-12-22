@@ -9,7 +9,7 @@
 </head>
 <body>
   <div class="page narrow imp">
-    <nav class="topnav"><a href="/mock/index.html#/home">← Hub</a><a href="/market.html">Market data</a><a href="/" class="on">Import portfolio</a></nav>
+    <nav class="topnav"><a href="/mock/index.html#/home">← Hub</a><a href="/market.html">Market data</a><a href="/" class="on">Import portfolio</a><span class="grow"></span><span data-profile-chip></span></nav>
     <div class="pagehead">
       <div><h1>Import portfolio</h1><div class="sub">Upload holdings from Zerodha (Kite), INDmoney or Vested in the Investor Buddy CSV format.</div></div>
       <div class="actions"><a class="btn secondary" href="/api/imports/template.csv" download>⤓ Download template</a></div>
@@ -50,6 +50,7 @@
     <div class="section-title">Holdings in the database</div>
     <div id="holdings"><div class="meta">Loading…</div></div>
   </div>
+  <script src="/profile.js"></script>
   <script src="/import.js"></script>
 </body>
 </html>

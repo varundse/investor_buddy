@@ -6,26 +6,28 @@ const BROKER = {
   indmoney: { name: 'INDmoney', markets: ['NSE', 'BSE', 'NASDAQ', 'NYSE'], price_alerts: 'new_app' },
   vested: { name: 'Vested', markets: ['NASDAQ', 'NYSE'], price_alerts: 'new_app' },
 };
+// Run queries one at a time on the same client (pg doesn't allow concurrent queries on one client).
+const inOrder = async (fns) => { const out = []; for (const f of fns) out.push(await f()); return out; };
 const num = (v) => (v == null ? null : Number(v));
 const ymd = (d) => (d == null ? null : String(d).slice(0, 10)); // dates are selected as ::text (no timezone shift)
 
 /** GET /api/hub — everything the Hub, stock pages and Notes tab need for one user. */
 export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = Number(process.env.FX_USDINR || 88.4) } = {}) {
-  const [user, conns, lots, trades, dash, notes, fx] = await Promise.all([
-    client.query('SELECT id, name, email, base_currency::text AS base_currency FROM users WHERE id = $1', [userId]),
-    client.query(`SELECT broker::text AS broker, method::text AS method, status::text AS status, account_id, session_expires_at, last_synced_at, stale_after_days
+  const [user, conns, lots, trades, dash, notes, fx] = await inOrder([
+    () => client.query('SELECT id, name, email, base_currency::text AS base_currency FROM users WHERE id = $1', [userId]),
+    () => client.query(`SELECT broker::text AS broker, method::text AS method, status::text AS status, account_id, session_expires_at, last_synced_at, stale_after_days
                     FROM broker_connections WHERE user_id = $1 ORDER BY broker`, [userId]),
-    client.query(`SELECT c.broker::text AS broker, i.currency::text AS currency, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.first_bought_on
+    () => client.query(`SELECT c.broker::text AS broker, i.currency::text AS currency, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.first_bought_on
                     FROM holdings h JOIN broker_connections c ON c.id = h.connection_id JOIN instruments i ON i.id = h.instrument_id
                    WHERE h.user_id = $1 ORDER BY i.symbol, c.broker`, [userId]),
-    client.query(`SELECT t.id, i.symbol, c.broker::text AS broker, t.side::text AS side, t.quantity, t.price, t.price_is_estimate AS price_estimated, t.executed_at, t.source::text AS source
+    () => client.query(`SELECT t.id, i.symbol, c.broker::text AS broker, t.side::text AS side, t.quantity, t.price, t.price_is_estimate AS price_estimated, t.executed_at, t.source::text AS source
                     FROM trades t JOIN broker_connections c ON c.id = t.connection_id JOIN instruments i ON i.id = t.instrument_id
                    WHERE t.user_id = $1 ORDER BY t.executed_at`, [userId]),
-    client.query(`SELECT i.symbol, d.state::text AS state, d.added_at FROM dashboard_items d JOIN instruments i ON i.id = d.instrument_id
+    () => client.query(`SELECT i.symbol, d.state::text AS state, d.added_at FROM dashboard_items d JOIN instruments i ON i.id = d.instrument_id
                    WHERE d.user_id = $1`, [userId]),
-    client.query(`SELECT n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.intent::text AS intent, n.body, n.url, n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at
+    () => client.query(`SELECT n.id, i.symbol, n.kind::text AS kind, n.stance::text AS stance, n.intent::text AS intent, n.body, n.url, n.anchor_date::text AS anchor_date, n.anchor_price, n.created_at
                     FROM notes n JOIN instruments i ON i.id = n.instrument_id WHERE n.user_id = $1 ORDER BY n.created_at`, [userId]),
-    client.query(`SELECT rate, as_of FROM fx_rates WHERE pair = 'USDINR' ORDER BY as_of DESC LIMIT 1`),
+    () => client.query(`SELECT rate, as_of FROM fx_rates WHERE pair = 'USDINR' ORDER BY as_of DESC LIMIT 1`),
   ]);
 
   // Instruments the user touches: holdings, Hub list, notes.
@@ -36,12 +38,12 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
                      UNION SELECT instrument_id FROM dashboard_items WHERE user_id = $1
                      UNION SELECT instrument_id FROM notes WHERE user_id = $1)`, [userId])).rows;
   const ids = insts.map((i) => i.id);
-  const [candles, quotes] = ids.length ? await Promise.all([
-    client.query(`SELECT instrument_id, trade_date::text AS trade_date, close, source FROM (
+  const [candles, quotes] = ids.length ? await inOrder([
+    () => client.query(`SELECT instrument_id, trade_date::text AS trade_date, close, source FROM (
                     SELECT instrument_id, trade_date, close, source, row_number() OVER (PARTITION BY instrument_id ORDER BY trade_date DESC) AS rn
                       FROM price_candles WHERE instrument_id = ANY($1)) x
                    WHERE rn <= $2 ORDER BY instrument_id, trade_date`, [ids, maxCandles]),
-    client.query('SELECT instrument_id, ltp, prev_close, as_of FROM quotes WHERE instrument_id = ANY($1)', [ids]),
+    () => client.query('SELECT instrument_id, ltp, prev_close, as_of FROM quotes WHERE instrument_id = ANY($1)', [ids]),
   ]) : [{ rows: [] }, { rows: [] }];
 
   const symOf = new Map(insts.map((i) => [i.id, i]));
