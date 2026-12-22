@@ -31,3 +31,6 @@ tr.quiet td { color: var(--ink-3); }
 .results { margin-top: 10px; border-top: 1px solid var(--line); }
 .results .as-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
 .up { color: var(--green); } .down { color: var(--red); }
+
+.tpl-head { margin: 16px 0 6px; font-size: 13px; }
+.tpl { background: #f6f7f9; border: 1px solid var(--line, #e3e6ec); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.6; overflow-x: auto; margin: 0 0 10px; white-space: pre; }
