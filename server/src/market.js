@@ -37,7 +37,18 @@ async function refreshQuote(client, instrumentId) {
  */
 export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addToHub = true, today = new Date() } = {}) {
   const ticker = String(rawTicker || '').trim().toUpperCase();
-  const meta = await tiingo.meta(ticker); // throws 400/404 for bad tickers
+  let meta;
+  try { meta = await tiingo.meta(ticker); } // throws 400/404 for bad tickers
+  catch (e) {
+    if (e.status !== 404) throw e;
+    // Not a ticker Tiingo knows: suggest the closest matches from its search (e.g. "FB" -> META).
+    const hits = await tiingo.search(ticker).catch(() => []);
+    const other = hits.filter((h) => h.ticker !== ticker).slice(0, 3);
+    const exact = hits.find((h) => h.ticker === ticker);
+    throw new TiingoError(`${ticker}: ${e.message.replace(/\.$/, '')}.`
+      + (exact ? ` Tiingo's search does list ${ticker} (${exact.name}), but it has no daily prices for it.` : '')
+      + (other.length ? ` Did you mean ${other.map((h) => `${h.ticker} (${h.name})`).join(', ')}?` : ''), 404);
+  }
   if (!meta || !meta.startDate) throw new TiingoError(`Tiingo has no price data for ${ticker}.`, 404);
   const exchange = mapExchange(meta.exchangeCode);
   if (!exchange) throw new TiingoError(`${ticker} trades on ${meta.exchangeCode || 'an unknown exchange'}; only US listings (NASDAQ, NYSE, NYSE Arca, NYSE American, Cboe) are supported.`, 422);
