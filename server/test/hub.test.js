@@ -66,7 +66,7 @@ test('tracked stocks and imported holdings come back in the mock data shape', { 
   calls.length = 0;
   const t = await call(a.base, '/api/market/track', { ticker: 'MSFT', years: 1 });
   assert.equal(t.status, 200, JSON.stringify(t.data));
-  const csv = 'broker,symbol,exchange,quantity,average_price,first_bought_on,name\nzerodha,TITAN,NSE,15,3280,2025-10-27,Titan Company\nindmoney,MSFT,NASDAQ,2,438,,Microsoft\n';
+  const csv = 'broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name\nzerodha,TITAN,NSE,15,3280,INR,85,2025-10-27,Titan Company\nindmoney,MSFT,NASDAQ,2,438,USD,1,,Microsoft\n';
   const p = await call(a.base, '/api/imports/preview', { csv, file_name: 'h.csv' });
   const cm = await call(a.base, '/api/imports/commit', { csv, file_name: 'h.csv', preview_token: p.data.preview_token });
   assert.equal(cm.status, 200, JSON.stringify(cm.data));
@@ -86,6 +86,17 @@ test('tracked stocks and imported holdings come back in the mock data shape', { 
   assert.ok(px.candles[0].date <= '2025-12-23' && px.candles[0].date >= '2025-12-15', px.candles[0].date); // ~1 year
   assert.equal(data.quotes.MSFT.ltp, px.candles.at(-1).close);
   assert.equal(data.prices.TITAN, undefined); // NSE: no Tiingo data
+  // exchange rate from the CSV is kept per holding, and the latest INR one is this profile's rupee rate
+  assert.deepEqual(data.holdings.map((h) => [h.symbol, h.fx_rate]).sort(), [['MSFT', 1], ['TITAN', 85]]);
+  assert.equal(data.fx.USDINR, 85);
+  assert.equal(data.fx.source, 'import');
+  // importing does not put holdings on the Hub: only MSFT (tracked) is there; TITAN can be added explicitly
+  assert.deepEqual(data.dashboard.watchlist.map((w) => w.symbol), ['MSFT']);
+  const add = await call(a.base, '/api/dashboard/add', { symbol: 'titan' });
+  assert.equal(add.status, 200, JSON.stringify(add.data));
+  assert.deepEqual((await call(a.base, '/api/hub')).data.dashboard.watchlist.map((w) => w.symbol).sort(), ['MSFT', 'TITAN']);
+  assert.equal((await call(a.base, '/api/dashboard/add', { symbol: 'NOPE' })).status, 404);
+  assert.equal((await call(a.base, '/api/market/untrack', { ticker: 'TITAN' })).status, 200); // remove from Hub again
   assert.deepEqual(data.instruments.map((i) => i.symbol).sort(), ['MSFT', 'TITAN']);
 });
 

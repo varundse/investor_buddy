@@ -25,7 +25,7 @@ async function loadState(client, userId, brokers, { lock = false } = {}) {
     `SELECT id, broker, method, status FROM broker_connections WHERE user_id = $1 AND broker = ANY($2::broker[]) ${lock ? 'FOR UPDATE' : ''}`,
     [userId, brokers]);
   const lots = await client.query(
-    `SELECT h.id, c.broker, i.id AS instrument_id, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.first_bought_on, q.ltp
+    `SELECT h.id, c.broker, i.id AS instrument_id, i.symbol, i.exchange::text AS exchange, h.quantity, h.average_price, h.fx_rate, h.first_bought_on, q.ltp
        FROM holdings h
        JOIN broker_connections c ON c.id = h.connection_id
        JOIN instruments i ON i.id = h.instrument_id
@@ -63,7 +63,8 @@ export async function plan(client, userId, parsed, { missingAsSold = true, lock 
       const inst = known.get(key);
       const base = { symbol: r.symbol, exchange: r.exchange, currency: currencyFor(r.exchange), line: r.line,
         new_instrument: !inst, old_quantity: lot ? Number(lot.quantity) : 0, old_average: lot ? Number(lot.average_price) : null,
-        new_quantity: r.quantity, new_average: r.average_price };
+        new_quantity: r.quantity, new_average: r.average_price, exchange_rate: r.exchange_rate,
+        old_exchange_rate: lot && lot.fx_rate != null ? Number(lot.fx_rate) : null };
       if (!lot) {
         changes.push({ ...base, change: 'new', trade: { side: 'BUY', quantity: r.quantity, price: r.average_price, estimate: false, on: r.first_bought_on } });
         continue;
@@ -97,7 +98,7 @@ export async function plan(client, userId, parsed, { missingAsSold = true, lock 
   });
 
   // Token binds the confirmation to exactly this file + this database state.
-  const token = createHash('sha256').update(JSON.stringify({ missingAsSold, rows: parsed.rows, lots: lots.map((l) => [l.id, qs(qi(l.quantity)), ps(l.average_price)]) })).digest('hex').slice(0, 32);
+  const token = createHash('sha256').update(JSON.stringify({ missingAsSold, rows: parsed.rows, lots: lots.map((l) => [l.id, qs(qi(l.quantity)), ps(l.average_price), l.fx_rate == null ? null : Number(l.fx_rate)]) })).digest('hex').slice(0, 32);
   return { brokers, preview_token: token };
 }
 
@@ -139,15 +140,15 @@ export async function commit(client, userId, parsed, { fileName, fileSha, missin
 
       if (c.change === 'new') {
         await client.query(
-          `INSERT INTO holdings (user_id, connection_id, instrument_id, quantity, average_price, first_bought_on, synced_at)
-           VALUES ($1, $2, $3, $4, $5, COALESCE(($6::date + time '12:00') AT TIME ZONE $7, now()), now())`,
-          [userId, connId, instId, qs(qi(row.quantity)), ps(row.average_price), row.first_bought_on, tz]);
+          `INSERT INTO holdings (user_id, connection_id, instrument_id, quantity, average_price, fx_rate, first_bought_on, synced_at)
+           VALUES ($1, $2, $3, $4, $5, $8, COALESCE(($6::date + time '12:00') AT TIME ZONE $7, now()), now())`,
+          [userId, connId, instId, qs(qi(row.quantity)), ps(row.average_price), row.first_bought_on, tz, row.exchange_rate]);
       } else if (['more', 'fewer', 'average_changed', 'unchanged'].includes(c.change)) {
         await client.query(
-          `UPDATE holdings SET quantity = $1, average_price = $2, synced_at = now(),
+          `UPDATE holdings SET quantity = $1, average_price = $2, fx_rate = $7, synced_at = now(),
                   first_bought_on = COALESCE(($3::date + time '12:00') AT TIME ZONE $4, first_bought_on)
             WHERE connection_id = $5 AND instrument_id = $6`,
-          [qs(qi(row.quantity)), ps(row.average_price), row.first_bought_on, tz, connId, instId]);
+          [qs(qi(row.quantity)), ps(row.average_price), row.first_bought_on, tz, connId, instId, row.exchange_rate]);
       } else if (c.change === 'sold') {
         await client.query('DELETE FROM holdings WHERE connection_id = $1 AND instrument_id = $2', [connId, instId]);
       } else if (c.change === 'kept') {

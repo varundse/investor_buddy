@@ -90,7 +90,7 @@ test('each profile sees only its own Hub, holdings, notes and imports', { skip }
 
   // Asha: track MSFT, import a holding, write a note
   assert.equal((await asha.call('/api/market/track', { ticker: 'MSFT', years: 1 })).status, 200);
-  const csv = 'broker,symbol,exchange,quantity,average_price,first_bought_on,name\nzerodha,TITAN,NSE,15,3280,2025-10-27,Titan Company\n';
+  const csv = 'broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name\nzerodha,TITAN,NSE,15,3280,INR,85,2025-10-27,Titan Company\n';
   const pv = await asha.call('/api/imports/preview', { csv, file_name: 'a.csv' });
   assert.equal((await asha.call('/api/imports/commit', { csv, file_name: 'a.csv', preview_token: pv.data.preview_token })).status, 200);
   const note = (await asha.call('/api/notes', { symbol: 'MSFT', body: 'Asha’s private note', intent: 'buy' })).data.note;

@@ -1,14 +1,17 @@
 // Parsing and validation of the fixed Investor Buddy portfolio CSV.
 //
 // Format (header row required, columns in any order, names exact, case-insensitive):
-//   broker,symbol,exchange,quantity,average_price,first_bought_on,name
-// Required: broker, symbol, exchange, quantity, average_price. Optional: first_bought_on, name.
+//   broker,symbol,exchange,quantity,average_price,currency,exchange_rate,first_bought_on,name
+// Required: broker, symbol, exchange, quantity, average_price, currency, exchange_rate. Optional: first_bought_on, name.
+// currency: the currency of average_price (INR for NSE/BSE, USD for US exchanges).
+// exchange_rate: units of that currency per 1 US dollar when you bought (e.g. 88.40 for INR). USD rows: 1 or blank.
 //
 // Each broker that appears in the file is treated as a complete snapshot of that
 // broker's holdings. Brokers that don't appear are left untouched.
 
-export const COLUMNS = ['broker', 'symbol', 'exchange', 'quantity', 'average_price', 'first_bought_on', 'name'];
-export const REQUIRED = ['broker', 'symbol', 'exchange', 'quantity', 'average_price'];
+export const COLUMNS = ['broker', 'symbol', 'exchange', 'quantity', 'average_price', 'currency', 'exchange_rate', 'first_bought_on', 'name'];
+export const REQUIRED = ['broker', 'symbol', 'exchange', 'quantity', 'average_price', 'currency', 'exchange_rate'];
+export const CURRENCIES = ['INR', 'USD'];
 export const BROKERS = ['zerodha', 'indmoney', 'vested'];
 export const EXCHANGES = ['NSE', 'BSE', 'NASDAQ', 'NYSE'];
 export const INDIA = ['NSE', 'BSE'];
@@ -21,10 +24,10 @@ export const currencyFor = (exchange) => (INDIA.includes(exchange) ? 'INR' : 'US
 
 export const TEMPLATE = [
   COLUMNS.join(','),
-  'zerodha,HDFCBANK,NSE,40,1612.40,2025-10-27,HDFC Bank',
-  'zerodha,TITAN,NSE,15,3280,2026-05-05,Titan Company',
-  'indmoney,MSFT,NASDAQ,2,438.00,2026-07-14,Microsoft',
-  'vested,NVDA,NASDAQ,12.5,121.50,,NVIDIA',
+  'zerodha,HDFCBANK,NSE,40,1612.40,INR,84.10,2025-10-27,HDFC Bank',
+  'zerodha,TITAN,NSE,15,3280,INR,85.60,2026-05-05,Titan Company',
+  'indmoney,MSFT,NASDAQ,2,438.00,USD,1,2026-07-14,Microsoft',
+  'vested,NVDA,NASDAQ,12.5,121.50,USD,1,,NVIDIA',
 ].join('\n') + '\n';
 
 /** RFC 4180-style CSV parser: quotes, escaped quotes, CRLF, BOM. Returns rows of raw strings. */
@@ -134,6 +137,28 @@ export function parseImport(text, { today = new Date().toISOString().slice(0, 10
     else if (!p) err(line, 'average_price', get('average_price'), 'Average price must be a plain number (no currency symbol).');
     else if (p.decimals > 4) err(line, 'average_price', get('average_price'), 'Average price can have at most 4 decimal places.');
 
+    // currency must match the exchange; exchange_rate converts average_price to US dollars
+    const currency = get('currency').toUpperCase();
+    const expected = EXCHANGES.includes(exchange) ? currencyFor(exchange) : null;
+    if (!currency) err(line, 'currency', '', 'Currency is required (INR or USD).');
+    else if (!CURRENCIES.includes(currency)) err(line, 'currency', get('currency'), `Currency must be one of: ${CURRENCIES.join(', ')}.`);
+    else if (expected && currency !== expected) err(line, 'currency', currency, `${exchange} stocks are priced in ${expected}.`);
+
+    const rawRate = get('exchange_rate');
+    const rate = rawRate ? num(rawRate) : null;
+    let fx = null;
+    if (currency === 'USD') {
+      if (rawRate && (!rate || rate.value !== 1)) err(line, 'exchange_rate', rawRate, 'For USD the exchange rate is 1 (or leave it blank).');
+      else fx = 1;
+    } else if (CURRENCIES.includes(currency)) {
+      if (!rawRate) err(line, 'exchange_rate', '', `Exchange rate is required: ${currency} per 1 US dollar (e.g. 88.40).`);
+      else if (!rate || rate.value <= 0) err(line, 'exchange_rate', rawRate, 'Exchange rate must be a number greater than 0.');
+      else if (rate.decimals > 6) err(line, 'exchange_rate', rawRate, 'Exchange rate can have at most 6 decimal places.');
+      else if (currency === 'INR' && (rate.value < 20 || rate.value > 500))
+        err(line, 'exchange_rate', rawRate, rate.value < 1 ? 'Use rupees per dollar (e.g. 88.40), not dollars per rupee.' : 'Rupees per dollar should be between 20 and 500.');
+      else fx = rate.value;
+    }
+
     const rawDate = get('first_bought_on');
     const first = rawDate ? isoDate(rawDate) : null;
     if (rawDate && !first) err(line, 'first_bought_on', rawDate, 'Date must be YYYY-MM-DD.');
@@ -146,7 +171,7 @@ export function parseImport(text, { today = new Date().toISOString().slice(0, 10
     const key = `${broker}|${exchange}|${symbol}`;
     if (seen.has(key)) { err(line, 'symbol', symbol, `Duplicate of line ${seen.get(key)}: one row per broker and stock (add the quantities together).`); continue; }
     seen.set(key, line);
-    rows.push({ line, broker, symbol, exchange, quantity: q.value, average_price: p.value, first_bought_on: first, name: name || null });
+    rows.push({ line, broker, symbol, exchange, quantity: q.value, average_price: p.value, currency, exchange_rate: fx, first_bought_on: first, name: name || null });
   }
   return { rows, errors, brokers: [...new Set(rows.map((r) => r.broker))] };
 }

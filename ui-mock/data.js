@@ -38,23 +38,25 @@ window.MOCK = {
   ],
 
   // GET /dashboard — which stocks the dashboard shows.
-  // Holdings appear automatically unless hidden; watchlist adds stocks you don't hold.
+  // Only stocks added to the Hub appear (held or not). Holdings are not added automatically:
+  // TRENT, a new buy, isn't on the Hub yet.
   dashboard: {
     hidden: [],
-    watchlist: [{ symbol: 'INFY', added_at: daysAgo(12) }],
+    watchlist: ['HDFCBANK', 'TITAN', 'POLYCAB', 'ASIANPAINT', 'DMART', 'MSFT', 'NVDA', 'GOOGL'].map((symbol) => ({ symbol, added_at: daysAgo(200) }))
+      .concat([{ symbol: 'INFY', added_at: daysAgo(12) }]),
   },
 
   // GET /fx  (licensed feed)
   fx: { USDINR: 88.4, as_of: daysAgo(0) },
 
-  // GET /holdings — one row per broker lot. Kite's last_price is NOT shown; quotes come from the licensed feed.
+  // GET /holdings — one row per broker lot. fx_rate: rupees per $ from the import (USD lots: 1). Kite's last_price is NOT shown; quotes come from the licensed feed.
   holdings: [
-    { broker: 'zerodha', currency: 'INR', symbol: 'HDFCBANK', exchange: 'NSE', quantity: 40, average_price: 1612.4, first_bought_on: daysAgo(410), thesis_id: 'th_hdfc' },
-    { broker: 'zerodha', currency: 'INR', symbol: 'TITAN', exchange: 'NSE', quantity: 15, average_price: 3280.0, first_bought_on: daysAgo(220), thesis_id: 'th_titan' },
-    { broker: 'zerodha', currency: 'INR', symbol: 'POLYCAB', exchange: 'NSE', quantity: 8, average_price: 5925.5, first_bought_on: daysAgo(130), thesis_id: 'th_polycab' },
-    { broker: 'zerodha', currency: 'INR', symbol: 'ASIANPAINT', exchange: 'NSE', quantity: 12, average_price: 2890.0, first_bought_on: daysAgo(300), thesis_id: 'th_asian' },
-    { broker: 'zerodha', currency: 'INR', symbol: 'DMART', exchange: 'NSE', quantity: 10, average_price: 3995.0, first_bought_on: daysAgo(75), thesis_id: 'th_dmart' },
-    { broker: 'zerodha', currency: 'INR', symbol: 'TRENT', exchange: 'NSE', quantity: 6, average_price: 6840.0, first_bought_on: daysAgo(1), thesis_id: null },
+    { broker: 'zerodha', currency: 'INR', symbol: 'HDFCBANK', exchange: 'NSE', quantity: 40, average_price: 1612.4, fx_rate: 83.6, first_bought_on: daysAgo(410), thesis_id: 'th_hdfc' },
+    { broker: 'zerodha', currency: 'INR', symbol: 'TITAN', exchange: 'NSE', quantity: 15, average_price: 3280.0, fx_rate: 84.2, first_bought_on: daysAgo(220), thesis_id: 'th_titan' },
+    { broker: 'zerodha', currency: 'INR', symbol: 'POLYCAB', exchange: 'NSE', quantity: 8, average_price: 5925.5, fx_rate: 85.9, first_bought_on: daysAgo(130), thesis_id: 'th_polycab' },
+    { broker: 'zerodha', currency: 'INR', symbol: 'ASIANPAINT', exchange: 'NSE', quantity: 12, average_price: 2890.0, fx_rate: 83.1, first_bought_on: daysAgo(300), thesis_id: 'th_asian' },
+    { broker: 'zerodha', currency: 'INR', symbol: 'DMART', exchange: 'NSE', quantity: 10, average_price: 3995.0, fx_rate: 86.3, first_bought_on: daysAgo(75), thesis_id: 'th_dmart' },
+    { broker: 'zerodha', currency: 'INR', symbol: 'TRENT', exchange: 'NSE', quantity: 6, average_price: 6840.0, fx_rate: 88.4, first_bought_on: daysAgo(1), thesis_id: null },
     // US — Vested (from last CSV upload) and INDmoney (API). MSFT is held at both.
     { broker: 'vested', currency: 'USD', symbol: 'MSFT', exchange: 'NASDAQ', quantity: 4, average_price: 405.0, first_bought_on: daysAgo(300), thesis_id: 'th_msft' },
     { broker: 'vested', currency: 'USD', symbol: 'NVDA', exchange: 'NASDAQ', quantity: 12, average_price: 121.5, first_bought_on: daysAgo(400), thesis_id: 'th_nvda' },

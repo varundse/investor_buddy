@@ -59,6 +59,9 @@ export async function checkDatabase(pool) {
     const intent = await pool.query(`SELECT 1 FROM information_schema.columns WHERE table_schema = 'ib' AND table_name = 'notes' AND column_name = 'intent'`);
     if (!intent.rowCount)
       return ['Notes need a schema update (buy/sell/FYI). Run: npm run db:migrate'];
+    const fx = await pool.query(`SELECT 1 FROM information_schema.columns WHERE table_schema = 'ib' AND table_name = 'holdings' AND column_name = 'fx_rate'`);
+    if (!fx.rowCount)
+      return ['Holdings need a schema update (exchange rate). Run: npm run db:migrate'];
     return [];
   } catch (e) {
     return [explainDbError(e) || e.message];

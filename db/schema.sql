@@ -182,6 +182,7 @@ CREATE TABLE holdings (                                     -- GET /holdings: on
   instrument_id   uuid NOT NULL REFERENCES instruments,
   quantity        numeric(18,6) NOT NULL CHECK (quantity > 0),   -- fully sold lots are deleted
   average_price   numeric(18,4) NOT NULL CHECK (average_price >= 0),
+  fx_rate         numeric(12,6) CONSTRAINT holdings_fx_rate_positive CHECK (fx_rate IS NULL OR fx_rate > 0),  -- currency per 1 USD from the import (1 for USD)
   first_bought_on timestamptz,
   synced_at       timestamptz NOT NULL DEFAULT now(),
   UNIQUE (connection_id, instrument_id)
