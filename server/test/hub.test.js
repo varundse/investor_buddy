@@ -83,7 +83,8 @@ test('tracked stocks and imported holdings come back in the mock data shape', { 
   assert.equal(px.source, 'tiingo');
   assert.match(px.candles[0].date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(px.candles.at(-1).date, LAST);
-  assert.ok(px.candles[0].date <= '2025-12-23' && px.candles[0].date >= '2025-12-15', px.candles[0].date); // ~1 year
+  const yearAgo = (days) => new Date(Date.now() - 365.25 * 86400000 + days * 86400000).toISOString().slice(0, 10);
+  assert.ok(px.candles[0].date <= yearAgo(4) && px.candles[0].date >= yearAgo(-4), px.candles[0].date); // ~1 year
   assert.equal(data.quotes.MSFT.ltp, px.candles.at(-1).close);
   assert.equal(data.prices.TITAN, undefined); // NSE: no Tiingo data
   // exchange rate from the CSV is kept per holding, and the latest INR one is this profile's rupee rate

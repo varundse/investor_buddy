@@ -178,12 +178,13 @@ Theses, triggers and the Inbox are not stored in the database yet; changes to th
 ### 5. Keep prices up to date
 
 - **↻ Refresh** on a row, or **↻ Refresh all**, fetches only the days since the last fetch.
-- Tiingo publishes US closing prices around 5:30 PM New York time (about 4 AM IST), so refreshing once a day is enough.
+- Tiingo publishes US closing prices around 5:30 PM New York time (about 4 AM IST).
+- **Today's price:** while the day's close isn't published yet, a refresh also fetches today's latest price from Tiingo IEX (from the 9:30 AM New York open). It's saved as a provisional day and shown as "today, 2:31 PM ET" on the Hub and Market data, and used for Current value. The next refresh after the official close replaces it.
 - **Remove**, or ✕ on the Hub card, takes the stock off your Hub. Its price history stays in the database, and adding it again is quick.
 
 **Limits:**
 - Tiingo covers **US-listed** stocks and ETFs only: NASDAQ, NYSE, NYSE Arca, NYSE American and Cboe. NSE/BSE, OTC and other non-US tickers are refused with a message.
-- The free plan limits requests per hour. Each add or refresh uses 2 requests per stock, and search results are cached for 10 minutes.
+- The free plan limits requests per hour. Each add or refresh uses 3 requests per stock (details, daily prices, today's price), and search results are cached for 10 minutes.
   If you hit the limit, the page says so; wait and try again.
 - Prices are end of day, not intraday.
 

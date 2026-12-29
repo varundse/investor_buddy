@@ -3,6 +3,8 @@
 //   GET /tiingo/daily/<ticker>                       -> meta { ticker, name, exchangeCode, startDate, endDate, description }
 //   GET /tiingo/daily/<ticker>/prices?startDate=...   -> [{ date, open, high, low, close, volume, adjClose, ... }]
 //   GET /tiingo/utilities/search?query=...            -> [{ ticker, name, assetType, isActive, ... }]  (beta endpoint)
+//   GET /iex/<ticker>                                 -> [{ ticker, timestamp, tngoLast, last, mid, prevClose, open, high, low, volume, ... }]
+//                                                        (today's price during US market hours; IEX data, a few minutes delayed on free plans)
 // The token is sent as "Authorization: Token <key>" and never leaves the server.
 
 const BASE = 'https://api.tiingo.com';
@@ -25,7 +27,7 @@ export function mapExchange(code) {
 }
 
 export function createTiingo({ apiKey = process.env.TIINGO_API_KEY, fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
-  async function get(path, params = {}) {
+  async function get(path, params = {}, { quiet404 = false } = {}) {
     if (!apiKey) throw new TiingoError('Tiingo is not configured: set TIINGO_API_KEY on the server.', 503);
     const url = new URL(path, BASE);
     for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
@@ -41,7 +43,7 @@ export function createTiingo({ apiKey = process.env.TIINGO_API_KEY, fetchImpl = 
     const detail = (body && body.detail) || (typeof body === 'string' ? body.slice(0, 200) : '');
     if (res.status === 404) {
       // Logged without the token so a "not found" can be diagnosed from the server console.
-      console.warn(`Tiingo 404 for ${url.pathname}${detail ? `: ${detail}` : ''}`);
+      if (!quiet404) console.warn(`Tiingo 404 for ${url.pathname}${detail ? `: ${detail}` : ''}`);
       throw new TiingoError(`Ticker not found on Tiingo${detail && !/^not found\.?$/i.test(detail) ? ` (Tiingo said: ${detail})` : ''}.`, 404);
     }
     if (res.status === 401 || res.status === 403) throw new TiingoError('Tiingo rejected the API key (check TIINGO_API_KEY).', 502);
@@ -69,6 +71,18 @@ export function createTiingo({ apiKey = process.env.TIINGO_API_KEY, fetchImpl = 
     async meta(ticker) {
       if (!TICKER_RE.test(ticker)) throw new TiingoError('Invalid ticker.', 400);
       return get(`/tiingo/daily/${encodeURIComponent(ticker.toLowerCase())}`);
+    },
+    /** Latest intraday price, or null if Tiingo has none. { price, open, high, low, volume, prev_close, at } */
+    async iex(ticker) {
+      if (!TICKER_RE.test(ticker)) throw new TiingoError('Invalid ticker.', 400);
+      let rows;
+      try { rows = await get(`/iex/${encodeURIComponent(ticker.toLowerCase())}`, {}, { quiet404: true }); }
+      catch (e) { if (e.status === 404) return null; throw e; } // not on IEX: no intraday price
+      const r = Array.isArray(rows) ? rows[0] : rows;
+      const price = r && (r.tngoLast ?? r.last ?? r.mid);
+      if (!r || !(Number(price) > 0) || !r.timestamp) return null;
+      const n = (v) => (v == null || !(Number(v) > 0) ? null : Number(v));
+      return { price: Number(price), open: n(r.open), high: n(r.high), low: n(r.low), volume: r.volume == null ? null : Number(r.volume), prev_close: n(r.prevClose), at: r.timestamp };
     },
     async prices(ticker, { startDate, endDate } = {}) {
       if (!TICKER_RE.test(ticker)) throw new TiingoError('Invalid ticker.', 400);

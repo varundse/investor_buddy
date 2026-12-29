@@ -15,6 +15,7 @@ const META = {
   newco: { ticker: 'NEWCO', name: 'Newly listed', exchangeCode: 'NYSE', startDate: null, endDate: null },
 };
 let lastDay = '2026-12-18';
+let iex = null; // what GET /iex/<ticker> returns: null -> [], 'error' -> HTTP 500, else that row
 const calls = [];
 function bars(ticker, from, to) {
   const out = []; let px = ticker === 'aapl' ? 180 : 450;
@@ -38,6 +39,8 @@ async function fakeFetch(url, opts) {
       { ticker: 'apdead', name: 'Delisted', assetType: 'Stock', isActive: false },
     ]);
   }
+  const im = u.pathname.match(/^\/iex\/([^/]+)$/);
+  if (im) return iex === 'error' ? json({ detail: 'IEX is down' }, 500) : json(iex && META[im[1]] ? [{ ticker: im[1], ...iex }] : []);
   const m = u.pathname.match(/^\/tiingo\/daily\/([^/]+)(\/prices)?$/);
   if (!m || !META[m[1]]) return json({ detail: 'Not found.' }, 404);
   if (!m[2]) return json(META[m[1]]);
@@ -124,6 +127,55 @@ test('refresh fetches only recent days and does not duplicate', { skip }, async 
   assert.equal(data.results[0].last_date, '2026-12-21');
   assert.equal(calls.find((c) => c.path.endsWith('/prices')).params.startDate, '2026-12-13'); // last stored - 5 days
   assert.equal((await q(`SELECT count(*)::int n FROM ib.price_candles`))[0].n, before + 1);
+});
+
+test('refresh during market hours stores today as a provisional candle; the official close replaces it', { skip }, async () => {
+  const candle = async (d) => (await q(`SELECT c.close::float AS close, c.source FROM ib.price_candles c JOIN ib.instruments i ON i.id = c.instrument_id WHERE i.symbol = 'AAPL' AND c.trade_date = $1`, [d]))[0];
+  const quote = async () => (await q(`SELECT q.ltp::float AS ltp, q.prev_close::float AS prev, to_char(q.as_of AT TIME ZONE 'America/New_York', 'YYYY-MM-DD HH24:MI') AS at FROM ib.quotes q JOIN ib.instruments i ON i.id = q.instrument_id WHERE i.symbol = 'AAPL'`))[0];
+  const mon = await candle('2026-12-21');
+
+  // Tue 2:31 PM New York: end-of-day data still ends Monday -> today's IEX price is used
+  iex = { timestamp: '2026-12-22T14:31:00-05:00', tngoLast: 190.5, last: 190.4, open: 189, high: 191, low: 188, volume: 12345, prevClose: mon.close };
+  calls.length = 0;
+  let r = (await post(base, '/api/market/refresh', { ticker: 'AAPL' })).data.results[0];
+  assert.equal(calls.at(-1).path, '/iex/aapl');
+  assert.deepEqual([r.ok, r.last_date, r.last_close_date], [true, '2026-12-22', '2026-12-21']);
+  assert.deepEqual(r.intraday, { date: '2026-12-22', price: 190.5, as_of: '2026-12-22T14:31:00-05:00', market_closed: false });
+  assert.deepEqual(await candle('2026-12-22'), { close: 190.5, source: 'tiingo_iex' });
+  assert.deepEqual(await quote(), { ltp: 190.5, prev: (await candle('2026-12-21')).close, at: '2026-12-22 14:31' }); // prev = Monday's close
+  const t = (await get(base, '/api/market/tracked')).data.tracked.find((x) => x.symbol === 'AAPL');
+  assert.deepEqual([t.intraday, t.ltp, t.candles.at(-1).date], [true, 190.5, '2026-12-22']);
+  assert.equal(t.stored.days, (await q(`SELECT count(*)::int n FROM ib.price_candles c JOIN ib.instruments i ON i.id = c.instrument_id WHERE i.symbol = 'AAPL' AND source = 'tiingo'`))[0].n); // history count: official bars only
+  const hub = (await get(base, '/api/hub')).data;
+  assert.deepEqual([hub.quotes.AAPL.intraday, hub.quotes.AAPL.ltp, hub.prices.AAPL.candles.at(-1).date], [true, 190.5, '2026-12-22']);
+
+  // later the same day: the provisional candle moves with the price
+  iex = { ...iex, timestamp: '2026-12-22T15:59:00-05:00', tngoLast: 191.25 };
+  calls.length = 0;
+  await post(base, '/api/market/refresh', { ticker: 'AAPL' });
+  assert.equal(calls.find((c) => c.path.endsWith('/prices')).params.startDate, '2026-12-16'); // top-up still from the last official bar
+  assert.deepEqual(await candle('2026-12-22'), { close: 191.25, source: 'tiingo_iex' });
+
+  // Tuesday's end-of-day bar is published: it replaces the provisional candle; IEX is ignored for that day
+  lastDay = '2026-12-22';
+  r = (await post(base, '/api/market/refresh', { ticker: 'AAPL' })).data.results[0];
+  assert.equal(r.intraday, null);
+  const tue = await candle('2026-12-22');
+  assert.equal(tue.source, 'tiingo'); assert.notEqual(tue.close, 191.25);
+  assert.deepEqual(await quote(), { ltp: tue.close, prev: (await candle('2026-12-21')).close, at: '2026-12-22 16:00' });
+  assert.equal((await get(base, '/api/hub')).data.quotes.AAPL.intraday, false);
+
+  // Wed before the open: IEX still shows Tuesday's last trade -> nothing stored for Wednesday
+  iex = { ...iex, timestamp: '2026-12-23T08:10:00-05:00' };
+  r = (await post(base, '/api/market/refresh', { ticker: 'AAPL' })).data.results[0];
+  assert.equal(r.intraday, null);
+  assert.equal(await candle('2026-12-23'), undefined);
+
+  // IEX failing doesn't fail the refresh
+  iex = 'error';
+  r = (await post(base, '/api/market/refresh', { ticker: 'AAPL' })).data.results[0];
+  assert.equal(r.ok, true); assert.match(r.intraday_error, /IEX is down/);
+  iex = null;
 });
 
 test('ETF on NYSE Arca works; non-US, no-data, unknown and invalid tickers are refused', { skip }, async () => {
