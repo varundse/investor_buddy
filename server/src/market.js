@@ -1,8 +1,16 @@
 // Track a ticker: pull Tiingo end-of-day history into price_candles / quotes and put it on the user's Hub.
+// While the US market is open (or before Tiingo's end-of-day bar for today is published), today's price comes from
+// Tiingo IEX and is stored as a provisional candle (source 'tiingo_iex'); the next end-of-day fetch replaces it.
 
 import { mapExchange, TiingoError } from './tiingo.js';
 
 const iso = (d) => d.toISOString().slice(0, 10);
+const NY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' });
+/** New York trading date and minutes after midnight for a timestamp. */
+export function nyClock(at) {
+  const p = Object.fromEntries(NY.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute), weekend: ['Sat', 'Sun'].includes(p.weekday) };
+}
 const addDays = (dateStr, n) => { const d = new Date(dateStr + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
 
 async function upsertCandles(client, instrumentId, rows) {
@@ -19,12 +27,25 @@ async function upsertCandles(client, instrumentId, rows) {
   return r.rowCount;
 }
 
-// Latest close and the one before it become the quote (Tiingo EOD bars settle ~5:30 PM New York time).
+// Today's intraday price as a provisional candle. Never overwrites an official end-of-day bar.
+async function upsertIntraday(client, instrumentId, x) {
+  await client.query(
+    `INSERT INTO price_candles (instrument_id, trade_date, open, high, low, close, volume, source, fetched_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'tiingo_iex', $8)
+     ON CONFLICT (instrument_id, trade_date) DO UPDATE
+       SET open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low, close = EXCLUDED.close, volume = EXCLUDED.volume, fetched_at = EXCLUDED.fetched_at
+       WHERE price_candles.source = 'tiingo_iex'`,
+    [instrumentId, x.date, x.open, x.high, x.low, x.price, x.volume == null ? null : Math.round(x.volume), x.at]);
+}
+
+// Latest candle and the one before it become the quote. For an end-of-day bar (Tiingo EOD settles ~5:30 PM New York
+// time) as_of is that day's 4 PM close; for a provisional intraday candle it is the time of the intraday price.
 async function refreshQuote(client, instrumentId) {
   await client.query(
     `INSERT INTO quotes (instrument_id, ltp, prev_close, as_of)
-     SELECT $1, last.close, COALESCE(prev.close, last.close), (last.trade_date + time '16:00') AT TIME ZONE 'America/New_York'
-       FROM (SELECT trade_date, close FROM price_candles WHERE instrument_id = $1 ORDER BY trade_date DESC LIMIT 1) last
+     SELECT $1, last.close, COALESCE(prev.close, last.close),
+            CASE WHEN last.source = 'tiingo_iex' THEN last.fetched_at ELSE (last.trade_date + time '16:00') AT TIME ZONE 'America/New_York' END
+       FROM (SELECT trade_date, close, source, fetched_at FROM price_candles WHERE instrument_id = $1 ORDER BY trade_date DESC LIMIT 1) last
        LEFT JOIN LATERAL (SELECT close FROM price_candles WHERE instrument_id = $1 AND trade_date < last.trade_date ORDER BY trade_date DESC LIMIT 1) prev ON true
      ON CONFLICT (instrument_id) DO UPDATE SET ltp = EXCLUDED.ltp, prev_close = EXCLUDED.prev_close, as_of = EXCLUDED.as_of`,
     [instrumentId]);
@@ -35,7 +56,7 @@ async function refreshQuote(client, instrumentId) {
  * years: how much history to pull (1–10, default 2 the first time). Later calls fetch only new days, or backfill
  * when `years` reaches further back than the stored history.
  */
-export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addToHub = true, today = new Date() } = {}) {
+export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addToHub = true, intraday: wantIntraday = true, today = new Date() } = {}) {
   const ticker = String(rawTicker || '').trim().toUpperCase();
   let meta;
   try { meta = await tiingo.meta(ticker); } // throws 400/404 for bad tickers
@@ -70,11 +91,24 @@ export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addT
       : addDays(have.last, -5); // small overlap picks up late corrections
   const rows = await tiingo.prices(symbol, { startDate: from });
 
+  // Today's price if the end-of-day data doesn't have today yet. Only prices from US market hours on a trading day
+  // newer than the last end-of-day bar are used (before 9:30 AM IEX still shows yesterday). Failure here doesn't fail the refresh.
+  let intraday = null, intradayError = null;
+  const lastEod = [have.last, ...rows.map((r) => r.date)].filter(Boolean).sort().pop();
+  if (wantIntraday) {
+    try {
+      const x = await tiingo.iex(symbol);
+      const ny = x && nyClock(x.at);
+      if (ny && !ny.weekend && ny.minutes >= 9 * 60 + 30 && (!lastEod || ny.date > lastEod)) intraday = { ...x, date: ny.date, closed: ny.minutes >= 16 * 60 };
+    } catch (e) { intradayError = e.message; }
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
     const written = await upsertCandles(client, inst.id, rows);
+    if (intraday) await upsertIntraday(client, inst.id, intraday);
     await refreshQuote(client, inst.id);
     if (addToHub) {
       await client.query(
@@ -84,7 +118,10 @@ export async function trackTicker(pool, tiingo, userId, rawTicker, { years, addT
     await client.query('COMMIT');
     const span = (await client.query(
       `SELECT count(*)::int AS n, min(trade_date)::text AS first, max(trade_date)::text AS last FROM price_candles WHERE instrument_id = $1`, [inst.id])).rows[0];
-    return { symbol, name: meta.name || symbol, exchange, fetched_from: from, rows_received: rows.length, rows_written: written, candles: span.n, first_date: span.first, last_date: span.last };
+    return { symbol, name: meta.name || symbol, exchange, fetched_from: from, rows_received: rows.length, rows_written: written, candles: span.n, first_date: span.first, last_date: span.last,
+      last_close_date: lastEod || null,
+      intraday: intraday ? { date: intraday.date, price: intraday.price, as_of: intraday.at, market_closed: intraday.closed } : null,
+      ...(intradayError ? { intraday_error: intradayError } : {}) };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
@@ -104,8 +141,9 @@ export async function trackedForHub(client, userId, { days = 420 } = {}) {
      SELECT i.symbol, i.exchange::text AS exchange, i.name, i.currency::text AS currency,
             bool_or(hub.watchlist) AS watchlist, min(hub.added_at) AS added_at,
             q.ltp::float AS ltp, q.prev_close::float AS prev_close, q.as_of,
+            (SELECT source = 'tiingo_iex' FROM price_candles WHERE instrument_id = i.id ORDER BY trade_date DESC LIMIT 1) AS intraday,
             (SELECT json_agg(json_build_object('date', c.trade_date, 'close', c.close::float) ORDER BY c.trade_date)
-               FROM (SELECT trade_date, close FROM price_candles WHERE instrument_id = i.id AND source = 'tiingo'
+               FROM (SELECT trade_date, close FROM price_candles WHERE instrument_id = i.id AND source IN ('tiingo', 'tiingo_iex')
                       ORDER BY trade_date DESC LIMIT $2) c) AS candles,
             (SELECT json_build_object('days', count(*), 'first', min(trade_date), 'fetched_at', max(fetched_at))
                FROM price_candles WHERE instrument_id = i.id AND source = 'tiingo') AS stored

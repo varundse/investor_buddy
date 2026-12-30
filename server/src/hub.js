@@ -51,15 +51,17 @@ export async function loadHub(client, userId, { maxCandles = 1900, defaultFx = N
   ]) : [{ rows: [] }, { rows: [] }];
 
   const symOf = new Map(insts.map((i) => [i.id, i]));
-  const prices = {};
+  const prices = {}, lastSource = {};
   for (const c of candles.rows) {
     const i = symOf.get(c.instrument_id);
     (prices[i.symbol] ||= { symbol: i.symbol, currency: i.currency, source: c.source, candles: [] }).candles.push({ date: ymd(c.trade_date), close: num(c.close) });
+    lastSource[i.symbol] = c.source; // rows are in date order: ends with the latest
   }
   const quoteMap = {};
   for (const q of quotes.rows) {
     const i = symOf.get(q.instrument_id);
-    quoteMap[i.symbol] = { currency: i.currency, ltp: num(q.ltp), prev_close: num(q.prev_close), as_of: q.as_of, source: (prices[i.symbol] || {}).source || null };
+    quoteMap[i.symbol] = { currency: i.currency, ltp: num(q.ltp), prev_close: num(q.prev_close), as_of: q.as_of, source: (prices[i.symbol] || {}).source || null,
+      intraday: lastSource[i.symbol] === 'tiingo_iex' }; // today's price, the trading day hasn't closed in the end-of-day data yet
   }
 
   return {

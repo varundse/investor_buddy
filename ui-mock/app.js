@@ -95,6 +95,11 @@ const App = (() => {
     hub.loading = false;
     render();
   }
+  // When a Tiingo price is from: the day's close, or today's intraday price (trading day not closed in the end-of-day data yet).
+  const nyTime = (at) => new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  const priceWhen = (sym, q, closeWord = '') => (q && q.intraday && q.as_of
+    ? `<span title="Today's price from Tiingo IEX. Replaced by the official close once the day's end-of-day data is published.">today, ${nyTime(q.as_of)} ET</span>`
+    : `on ${fmtDate((db.prices[sym].candles.at(-1) || {}).date)}${closeWord}`);
   const liveCall = (path, body) => api(path, body).catch((e) => toast(esc(e.message)));
   const brokerPill = (b) => `<span class="pill broker ${b}">${BROKERS[b].name}</span>`;
 
@@ -561,7 +566,7 @@ const App = (() => {
         <div class="head"><span class="sym">${p.symbol}</span><span class="meta">${p.exchange}${p.held ? ` · ${p.quantity} sh` : ''}</span><span class="grow"></span>
           ${!p.held ? '<span class="pill app">Watching</span>' : ''}
           ${open ? `<span class="pill ${open.status}">${STATUS_LABEL[open.status]}</span>` : p.held ? '<span class="pill proposed">No thesis yet</span>' : ''}</div>
-        ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? `on ${fmtDate((db.prices[p.symbol].candles.at(-1) || {}).date)}` : 'today'}</span><span class="grow"></span>
+        ${q ? `<div class="px"><b>${money(q.ltp, p.currency)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${pct(q.dayPct)} ${isLive(p.symbol) ? priceWhen(p.symbol, q) : 'today'}</span><span class="grow"></span>
           ${p.held ? `<span class="meta">P&amp;L <span class="${cls(q.pnl)} num" style="font-weight:600">${pct(q.pnlPct)}</span></span>` : '<span class="meta">Not held</span>'}</div>` : `<div class="px meta">No live price${p.held ? ` · cost ${money0(p.costUSD, 'USD')}` : ''}</div>`}
         ${(db.prices[p.symbol] || {}).candles?.length > 1 ? `${rangeControl(`hub:${p.symbol}`, { small: true })}${historyNotice(`hub:${p.symbol}`)}` : ''}
         ${chart(p.symbol, { ...rangeOf(`hub:${p.symbol}`), w: 560, h: 220 })}
@@ -742,7 +747,7 @@ const App = (() => {
           ${brokerButtons(sym)}</div></div>
       ${open.map((e) => `<div class="banner amber" onclick="App.go('#/review/${e.id}')" style="margin-bottom:14px"><div class="ic">⚑</div><div class="grow"><b>Trigger fired ${rel(e.fired_at)}</b><span>${esc(e.fired_detail)} Review it against your thesis.</span></div><div>›</div></div>`).join('')}
       <div class="card">
-        <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) ${isLive(sym) ? `on ${fmtDate((db.prices[sym].candles.at(-1) || {}).date)} close` : 'today'}</span>` : ''}<span class="grow"></span>
+        <div class="row">${q ? `<b style="font-size:24px" class="num">${money(q.ltp, ccy)}</b><span class="${cls(q.day)} num">${arrow(q.day)} ${money(Math.abs(q.day), ccy)} (${pct(q.dayPct)}) ${isLive(sym) ? priceWhen(sym, q, ' close') : 'today'}</span>` : ''}<span class="grow"></span>
           ${rangeControl(`stock:${sym}`)}</div>
         ${historyNotice(`stock:${sym}`)}
         ${chart(sym, { ...rangeOf(`stock:${sym}`), w: 1000, h: 300, detailed: true })}

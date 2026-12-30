@@ -111,7 +111,7 @@ The key is sent to Tiingo as `Authorization: Token …` and never reaches the br
 | GET | `/api/market/status` | `{ configured }` |
 | GET | `/api/market/search?q=` | `{ results[{ ticker, name, asset_type }] }`: active US stocks and ETFs (Tiingo search, beta), cached 10 min |
 | POST | `/api/market/track` | `{ ticker, years }`: fetches meta + daily bars (first time: `years` of history, 1–10, default 2; later only new days, with a 5-day overlap for corrections, or a backfill from `years` ago when that's earlier than the stored history), upserts `instruments`, `price_candles` (`source = 'tiingo'`) and `quotes`, and adds a `watchlist` row to `dashboard_items`. `404` unknown ticker or no data, `422` non-US exchange, `429` rate limited |
-| POST | `/api/market/refresh` | `{ ticker?, years? }`: one ticker, or every tracked one (max 25, one at a time; stops on `429`). With `years`, also backfills older history (the Hub's **Load N years** button) |
+| POST | `/api/market/refresh` | `{ ticker?, years? }`: one ticker, or every tracked one (max 25, one at a time; stops on `429`). With `years`, also backfills older history (the Hub's **Load N years** button). Also fetches today's price from Tiingo IEX when the day's end-of-day bar isn't out yet: stored as a provisional candle (`source = 'tiingo_iex'`, replaced by the official bar later); the result has `intraday: { date, price, as_of, market_closed }` or `intraday_error` |
 | POST | `/api/market/untrack` | `{ ticker }`: removes the Hub watchlist row; price history is kept |
 | GET | `/api/market/tracked` | Hub stocks (watchlist or held) that have Tiingo data: quote, last 420 closes, `stored { days, first, fetched_at }`. The Hub loads this |
 

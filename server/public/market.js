@@ -26,13 +26,13 @@
 
   function renderTracked() {
     if (!tracked.length) { $('tracked').innerHTML = '<div class="card"><div class="meta">Nothing tracked yet. Search for a ticker above.</div></div>'; return; }
-    $('tracked').innerHTML = `<table class="tbl"><thead><tr><th>Stock</th><th class="r">Last close</th><th class="r">Day</th><th>6 months</th><th>History</th><th></th></tr></thead><tbody>
+    $('tracked').innerHTML = `<table class="tbl"><thead><tr><th>Stock</th><th class="r">Price</th><th class="r">Day</th><th>6 months</th><th>History</th><th></th></tr></thead><tbody>
       ${tracked.map((t) => {
         const chg = t.ltp != null && t.prev_close ? (t.ltp / t.prev_close - 1) * 100 : null;
         const c = t.candles || [];
         const b = busy.has(t.symbol);
         return `<tr><td><a href="/mock/index.html#/stock/${encodeURIComponent(t.symbol)}"><b>${esc(t.symbol)}</b></a> <span class="meta">${esc(t.exchange)}</span><div class="meta">${esc(t.name)}${t.watchlist ? '' : ' · held'}</div></td>
-          <td class="r">${usd(t.ltp)}<div class="meta">${fmtDate(c.length ? c[c.length - 1].date : null)}</div></td>
+          <td class="r">${usd(t.ltp)}<div class="meta">${t.intraday && t.as_of ? `<span title="Today's price from Tiingo IEX; replaced by the official close once it's published">today, ${nyTime(t.as_of)} ET</span>` : `close ${fmtDate(c.length ? c[c.length - 1].date : null)}`}</div></td>
           <td class="r ${chg == null ? '' : chg >= 0 ? 'up' : 'down'}">${chg == null ? '—' : `${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(2)}%`}</td>
           <td>${sparkline(c)}</td>
           <td class="meta">${t.stored ? t.stored.days : c.length} trading days<br>since ${fmtDate(t.stored ? t.stored.first : c.length ? c[0].date : null)}</td>
@@ -75,6 +75,18 @@
     await loadTracked(); search();
   }
 
+  const nyTime = (at) => new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  // What the refresh found for today (Tiingo IEX): prices, or why there were none.
+  function intradayText(res) {
+    const got = res.filter((r) => r.ok && r.intraday);
+    const failed = res.filter((r) => r.ok && r.intraday_error);
+    const parts = [];
+    if (got.length) parts.push(`Today’s price: ${got.map((r) => `<b>${esc(r.symbol)}</b> ${usd(r.intraday.price)} at ${nyTime(r.intraday.as_of)} ET`).join(', ')}.`);
+    else if (res.some((r) => r.ok)) parts.push('No price for today yet (the US market opens at 9:30 AM New York time), or today’s close is already in.');
+    if (failed.length) parts.push(`Couldn’t get today’s price for ${failed.map((r) => `${esc(r.symbol)} (${esc(r.intraday_error)})`).join(', ')}.`);
+    return parts.length ? `<p class="meta">${parts.join(' ')}</p>` : '';
+  }
+
   async function refresh(ticker) {
     const list = ticker ? [ticker] : tracked.map((t) => t.symbol);
     list.forEach((s) => busy.add(s)); renderTracked();
@@ -83,7 +95,7 @@
     const res = data.results || [];
     const bad = res.filter((r) => !r.ok);
     say(bad.length ? `<h3>Some refreshes failed</h3>${bad.map((b) => `<p><b>${esc(b.symbol)}</b>: ${esc(b.error)}</p>`).join('')}`
-      : `<p>Refreshed ${res.length} stock${res.length === 1 ? '' : 's'}${res.length ? ` · latest close ${fmtDate(res.map((r) => r.last_date).sort().pop())}` : ''}.</p>`, bad.length ? 'err' : 'ok');
+      : `<p>Refreshed ${res.length} stock${res.length === 1 ? '' : 's'}${res.length ? ` · latest close ${fmtDate(res.map((r) => r.last_close_date).filter(Boolean).sort().pop())}` : ''}.</p>${intradayText(res)}`, bad.length ? 'err' : 'ok');
     loadTracked();
   }
 
